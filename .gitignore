@@ -36,3 +36,23 @@ uv.lock
 # Scratch: the quality suite's sandbox and one-off probes
 /_quality/
 /files/tmp/
+
+# Local version control. Fossil holds the local history and tickets, and the git mirror it exports is
+# what pushes to GitHub. Neither is project source: the tree they both point at is.
+/fossil/
+/.fossil
+/.fossil-settings/
+*.fossil
+*.fossil-journal
+/gitrepo/
+
+# Issue folders are named after the story, not after a pattern, so git can only match them by name.
+# Everything inside one is generated: character sheets, panel art, page PDFs, the manifest itself.
+/Sand_Of_Broken_Skies/
+
+# fossil transaction scratch
+_FOSSIL_
+_FOSSIL_/*
+
+# fossil overwrite backups (see fossil/kit/NOTES.md)
+*-original

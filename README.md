@@ -31,7 +31,7 @@ costs only the unfinished pages.
 | `skills/` | what each role is told to do, including the house numbers the tools enforce |
 | `diffsynth-media-generator/server.py` | launcher for the local image model |
 | `utils/` | the model clients |
-| `_quality.py` | 233 checks over all of it |
+| `_quality.py` | 240 checks over all of it |
 | `AGENTS.md`, `comic_rules.txt` | the rules the pipeline is held to |
 
 An issue's own folder - `pages/`, `refs/`, the panel JPEGs, the page PDFs, `comic_manifest.json` -
@@ -50,6 +50,26 @@ python _quality.py                               # ALL PASS when the pipeline is
 
 The first run writes its own issue folder next to the code - one per story and date - and every later
 run resumes from the `comic_manifest.json` inside it.
+
+## Local history and publishing
+
+Work is tracked locally in [Fossil](https://fossil-scm.org) and published to git in squash commits.
+Fossil holds the granular history and the ticket board; this repository stays a clean line of
+"features added, bugs fixed" commits, so nothing here needs a branch per experiment.
+
+```bash
+fossil/fossil.exe status                                  # what changed
+fossil/fossil.exe ci -m "planner: stop bubbles overlapping faces"
+fossil/fossil.exe ticket show "Open by stage"             # the board
+powershell -File fossil/kit/publish.ps1 -Draft           # what would go out, from fossil history
+powershell -File fossil/kit/publish.ps1 -Message "Lettering: numeric bubble planner"
+```
+
+`publish.ps1` checks that nothing non-text is being committed, squashes the working tree into one
+commit, pushes it, and moves a fossil tag `published` so the next `-Draft` is exactly the delta
+since the last publish. The `fossil/` folder itself is not checked in: it carries the binary, the
+local database, and `fossil/kit/` - the setup script, the checks and the notes that make the same
+workflow available in a new project by copying the folder.
 
 ## License
 
