@@ -9,6 +9,10 @@ __pycache__/
 .pytest_cache/
 .uv/
 
+# Dependencies come from pyproject.toml. The lock file is this machine's resolution of them - it pins
+# CUDA wheels and git checkouts that another platform would only have to undo.
+uv.lock
+
 # The diffusion weights and the worker's log: downloaded and generated, never authored
 /models/
 *.log
