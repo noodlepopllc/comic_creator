@@ -53,6 +53,15 @@ path), so thought bubbles and narrator boxes were simply untested. And in the pr
 unrecognised kind fell through to "expressive sound-effect lettering" — a `thought` line would have
 been drawn as an explosion. An unknown kind is now an error, not a balloon-shaped guess.
 
+**Colour is part of the form.** Only the narrator box was ever described as yellow, which left the
+other forms uncoloured and let the yellow drift: measured on the same panel, a thought cloud came
+out `#f0f0a0` next to a `#f0f090` narrator box, and in that render the three forms were confused;
+where the cloud stayed `#f0f0f0` white, all three read correctly. So every form now states its
+fill, the `TEXT` slot says balloons and thought clouds are white and only a narrator box is yellow,
+and two instruments keep it honest: `shape.container_color` reports the modal colour of the light
+pixels in a lettering crop (shown per object as `BALLOON[white]`), and `score.form_colour` compares
+each asked form in `asked_forms` against the fill of the object carrying its words.
+
 Panels carrying more than one form at once are scripted in [forms.csv](forms.csv), not in code:
 which page, which panel, which role, which form, which words.
 

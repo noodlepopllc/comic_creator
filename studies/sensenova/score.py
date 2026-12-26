@@ -139,6 +139,44 @@ def over_faces(dets, faces):
     return [d["text"] for d in dets if any(hit(d["pct"], f) for f in faces)]
 
 
+FORM_FILL = {"speech": "white", "thought": "white", "whisper": "white", "shout": "white",
+             "caption": "yellow", "narrator": "yellow", "sfx": None, "plain_text": None, "": None}
+FORM_ALIASES = {"bubble": "speech", "balloon": "speech", "cap": "caption", "text": "plain_text",
+                "sound": "sfx", "sound_effect": "sfx"}
+
+
+def form_colour(row, objs):
+    """Colour coding, per lettering form asked for in this panel.
+
+    A thought cloud drawn the narrator box's yellow is a form error a reader sees at once, and it is
+    cheap to prove: the asked form is in asked_forms, the fill of the object that carries the words
+    is measured in shape.py. Shapes (puffs, tails) are not judged here - only the palette, which is
+    where this study's first form error actually hid.
+    """
+    asked = (row.get("asked_forms") or "").split(" | ")
+    want = (row.get("authored_text") or "").split(" | ")
+    out = []
+    for kind, text in zip(asked, want):
+        kind = FORM_ALIASES.get(kind.strip(), kind.strip())
+        expect = FORM_FILL.get(kind)
+        if expect is None or not text.strip():
+            continue
+        target = " ".join(text.split()).upper().strip('"').strip("'")
+        best, best_r, best_fill = None, 0.0, "?"
+        for o in objs:
+            cands = [" ".join(o["texts"])] + list(o["texts"])
+            r = max(difflib.SequenceMatcher(None, target, " ".join(c.split()).upper().strip('"')).ratio()
+                    for c in cands)
+            if r > best_r:
+                best, best_r, best_fill = o, r, o.get("container") or "?"
+        if best is None or best_r < 0.45:
+            out.append("%s=not found" % kind)
+        else:
+            out.append("%s=%s%s" % (kind, best_fill, "" if best_fill == expect else
+                                    " (want %s)" % expect))
+    return "; ".join(out)
+
+
 def score_row(row, do_read=True):
     png = Path(row.get("output") or "")
     if not png.is_absolute():
@@ -149,8 +187,9 @@ def score_row(row, do_read=True):
     objs = S.objects(str(png))
     form, dets = [], []
     for gi, o in enumerate(objs):
-        form.append("%s = %s @%s" % (" / ".join(o["texts"])[:30], o["kind"],
-                                     ",".join(str(int(v)) for v in o["pct"])))
+        form.append("%s = %s[%s] @%s" % (" / ".join(o["texts"])[:30], o["kind"],
+                                         o.get("container") or "?",
+                                         ",".join(str(int(v)) for v in o["pct"])))
         for d in o["dets"]:
             dets.append({"text": d["text"], "conf": d["conf"], "pct": d["pct"], "obj": gi,
                          "h_mm": round((d["box"][3] - d["box"][1]) / PRINT_PPI * 25.4, 2)})
@@ -167,6 +206,7 @@ def score_row(row, do_read=True):
         "cap_height_mm": ";".join(str(h) for h in sorted(heights)),
         "crosses_border": "yes" if edge else "no",
         "face_overlap": ("yes: " + "; ".join(hits)) if hits else ("no" if faces else ""),
+        "form_colour": form_colour(row, objs),
         "lettering_form": " ; ".join(form),
         "ocr_boxes": json.dumps(dets),
         "extra_text": extra,
@@ -192,7 +232,7 @@ def main():
         fields = list(rows[0].keys()) if rows else []
     if "ocr_boxes" not in fields:
         fields.append("ocr_boxes")
-    for extra in ("editor_read", "lettering_form", "extra_text", "face_overlap"):
+    for extra in ("editor_read", "lettering_form", "extra_text", "face_overlap", "form_colour"):
         if extra not in fields:
             fields.append(extra)
 

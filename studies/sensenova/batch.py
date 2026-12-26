@@ -114,6 +114,7 @@ def main():
                       "steps": j.get("steps", 8), "seed": j["seed"],
                       "width": img.size[0], "height": img.size[1], "seconds": round(dt, 1),
                       "peak_vram_mb": pk.peak, "authored_text": j.get("authored_text", ""),
+                      "asked_forms": j.get("asked_forms", ""),
                       "output": str(out), "prompt": j["prompt"],
                       "notes": "batch of %d, load amortised" % len(jobs)})
         print("ok %s p%s panel %s s%s -> %s %dx%d %.1fs peak %d MB"

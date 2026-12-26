@@ -74,15 +74,46 @@ def cluster(dets, size):
     return list(groups.values())
 
 
+def name_fill(r, g, b):
+    """What a comic would call this fill, because the form of a piece of lettering is partly its
+    colour: a thought cloud drawn the same yellow as the narrator box is a form error no reader
+    would miss, and a shape-only classifier cannot see it."""
+    if min(r, g, b) >= 235:
+        return "white"
+    if r >= 190 and g >= 170 and (r - b) >= 30 and (g - b) >= 30:
+        return "yellow"
+    if max(r, g, b) - min(r, g, b) <= 20:
+        return "grey"
+    return "tinted"
+
+
+def container_color(crop):
+    """The modal colour of the light pixels in a lettering crop: the container the type sits in.
+
+    Restricted to light pixels because everything else in the crop is glyphs (dark) and artwork
+    (anything). Quantised before the mode so JPEG noise cannot outrank the fill.
+    """
+    arr = np.asarray(crop.convert("RGB"), dtype=np.uint8)
+    light = arr.min(axis=2) >= 150
+    if not light.any():
+        return "", "none"
+    q = (arr[light] // 16) * 16
+    vals, counts = np.unique(q.reshape(-1, 3), axis=0, return_counts=True)
+    r, g, b = (int(v) for v in vals[counts.argmax()])
+    return "%02x%02x%02x" % (r, g, b), name_fill(r, g, b)
+
+
 def judge(crop):
     import cv2
 
     sub = np.asarray(crop.convert("L"), dtype=np.uint8)
+    hexv, fill_name = container_color(crop)
     white = (sub >= WHITE).astype(np.uint8)
     fill = float(white.mean())
     cnts, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not cnts:
-        return {"kind": "NO WHITE FIELD", "fill": round(fill, 3), "hull_white": 0.0, "enclosed_dark": 0.0}
+        return {"kind": "NO WHITE FIELD", "fill": round(fill, 3), "hull_white": 0.0,
+                "enclosed_dark": 0.0, "container_hex": hexv, "container": fill_name}
     hull = cv2.convexHull(np.vstack(cnts).astype(np.int32))
     hm = np.zeros(sub.shape, np.uint8)
     cv2.drawContours(hm, [hull], -1, 1, -1)
@@ -96,7 +127,7 @@ def judge(crop):
     else:
         kind = "PARTIAL FIELD"
     return {"kind": kind, "fill": round(fill, 3), "hull_white": round(hull_white, 3),
-            "enclosed_dark": round(enclosed_dark, 3)}
+            "enclosed_dark": round(enclosed_dark, 3), "container_hex": hexv, "container": fill_name}
 
 
 def objects(png, pad_pct=2.5):

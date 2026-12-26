@@ -35,9 +35,9 @@ SNAP = 16             # DiTs want dimensions on a multiple
 
 COLUMNS = [
     "arm", "page", "panel", "dialog", "model", "steps", "seed", "width", "height",
-    "seconds", "peak_vram_mb", "authored_text", "rendered_text", "accuracy",
+    "seconds", "peak_vram_mb", "authored_text", "asked_forms", "rendered_text", "accuracy",
     "cap_height_px", "cap_height_mm", "region_hit", "tail_on_head", "face_overlap",
-    "crosses_border", "output", "prompt", "notes",
+    "crosses_border", "form_colour", "output", "prompt", "notes",
 ]
 
 
@@ -203,13 +203,13 @@ FORMS = {
     # a tail that has to reach a mouth. Placement words are added on top by cue().
     "speech": 'a white speech balloon with a thick black outline and a single pointed tail into the '
               'speaker\'s mouth, containing exactly the words "%s"',
-    "thought": 'a thought bubble drawn as a soft scalloped cloud with a trail of three small clouds '
-               'rising from it toward the thinker\'s head, no pointed tail, containing exactly the '
-               'words "%s"',
-    "whisper": 'a whisper balloon with a dashed broken outline and no tail, containing exactly the '
-               'words "%s"',
-    "shout": 'a shout balloon drawn as a jagged starburst with a pointed tail into the speaker\'s '
-             'mouth, containing exactly the words "%s"',
+    "thought": 'a thought bubble drawn as a soft scalloped cloud in plain white with a trail of '
+               'three small clouds rising from it toward the thinker\'s head, no pointed tail, and '
+               'no yellow or coloured fill, containing exactly the words "%s"',
+    "whisper": 'a whisper balloon with a dashed broken outline, plain white fill and no tail, '
+               'containing exactly the words "%s"',
+    "shout": 'a shout balloon drawn as a jagged starburst in plain white with a pointed tail into '
+             'the speaker\'s mouth, containing exactly the words "%s"',
     "caption": 'a rectangular narrator box with square corners, pale yellow fill and a black '
                'outline, no tail, containing exactly the words "%s"',
     "sfx": 'the sound effect "%s" as expressive sound-effect lettering that is part of the artwork '
@@ -289,7 +289,8 @@ def build_prompt(man, pg, pan, chars, dialog=True, signage_only=False, template=
                  "PANEL: (%s) %s" % (pan.get("beat_type", ""), str(pan.get("story_beat") or "").strip()),
                  "DIALOGUE: " + ("; ".join(cues) if cues else "no spoken lines in this panel"),
                  "TEXT: render all lettering in clean comic lettering, all caps, hand-lettered look, high "
-                 "contrast against what is behind it. Do not write the series title, no masthead, no logo, "
+                 "contrast against what is behind it. Balloons and thought clouds are white; only a "
+                 "narrator box is yellow. Do not write the series title, no masthead, no logo, "
                  "no page number, no credits, and no other words than those listed above.",
                  "MOOD: " + str(pg.get("page_goal", "")).strip()[:220],
                  "full bleed edge to edge artwork, no white border, no comic frame, no watermark"]
@@ -419,6 +420,7 @@ def main():
                                      "width": w, "height": h, "steps": a.steps, "refs": refs,
                                      "output": str(WORK / ("%s_p%02d_panel_%02d_s%d.png" % (arm, a.page, a.panel, seed))),
                                      "prompt": prompt, "authored_text": authored,
+                                     "asked_forms": " | ".join(k for k, _ in texts),
                                      "dialog": "signage-only" if a.no_dialog else "baked"},
                                     ensure_ascii=False) + "\n")
         print("jobs -> %s (%d)" % (a.emit_jobs, len(seeds)))
@@ -431,6 +433,7 @@ def main():
         except RuntimeError as exc:
             append_row({"arm": arm, "page": a.page, "panel": a.panel, "seed": seed, "width": w, "height": h,
                         "model": "sensenova", "steps": a.steps, "seconds": 0, "authored_text": authored,
+                        "asked_forms": " | ".join(k for k, _ in texts),
                         "notes": "FAILED: " + str(exc)[:400]})
             print("FAIL %s s%d: %s" % (arm, seed, exc))
             continue
@@ -438,7 +441,8 @@ def main():
                     "dialog": "signage-only" if a.no_dialog else "baked",
                     "model": "sensenova-edit" if refs else "sensenova", "steps": a.steps, "seed": seed,
                     "width": w, "height": h, "seconds": round(secs, 1), "peak_vram_mb": peak,
-                    "authored_text": authored, "output": out_base + ".png", "prompt": prompt,
+                    "authored_text": authored, "asked_forms": " | ".join(k for k, _ in texts),
+                    "output": out_base + ".png", "prompt": prompt,
                     "notes": "measured fields still to fill"})
         print("ok %s p%02ds%d %dx%d %.1fs peak %d MB -> %s.png" % (arm, a.page, seed, w, h, secs, peak, out_base))
 

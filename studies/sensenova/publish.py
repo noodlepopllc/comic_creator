@@ -137,6 +137,14 @@ def cost(rows: list[dict], req: dict | None = None) -> tuple[bool, str]:
 
 
 def manual(rows: list[dict], req: dict | None = None) -> tuple[bool, str]:
+    """No automated verdict for this question - but say what IS measured beside it, so a human is
+    reading the page with the numbers in front of them instead of without."""
+    coded = [r for r in rows if r.get("form_colour")]
+    if coded:
+        good = [r for r in coded if "(want" not in r["form_colour"] and "not found" not in r["form_colour"]]
+        return len(good) >= len(coded), ("%d of %d rows colour their lettering forms as asked; the "
+                                         "shape of each form (puffs, tails, corners) still needs a "
+                                         "person to read it" % (len(good), len(coded)))
     return False, "needs a human verdict - no automated metric for this question"
 
 
@@ -191,6 +199,7 @@ def block(row: dict, page: str, ev: list[dict]) -> list[str]:
                 f"| lettering form | {cell(r.get('lettering_form') or '-')} |",
                 f"| cap height mm | {cell(r.get('cap_height_mm') or '-')} |",
                 f"| reads clean | {cell('yes' if not layout_faults(r) else ', '.join(layout_faults(r)))} |",
+                f"| form colour | {cell(r.get('form_colour') or '-')} |",
                 ""]
         if name:
             out += [f"[{name}](/attachdownload/{name}?page={page}&file={name})", "", img(page, name), ""]
