@@ -1,0 +1,9 @@
+# Line endings are a correctness issue here, not a style one. The study appends to its CSVs with
+# LF, fossil refuses to check in a file with mixed endings, and git's core.autocrlf would otherwise
+# hand the next checkout a CRLF file that fossil will not commit. Pin the text that tools write.
+*.py text eol=lf
+*.csv text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+*.ps1 text eol=crlf

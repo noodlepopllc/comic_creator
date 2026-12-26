@@ -17,13 +17,44 @@ of draw-then-letter, against losing the coordinates that make a page editable.
 
 | Arm | Asks | Ticket |
 | --- | --- | --- |
-| A1 | text fidelity: exact words in a small panel, 3 seeds | 48ba7246d7 |
-| A2 | multi-balloon: three lines, two speakers, correct tails | 6dc7d1ee09 |
-| A3 | captions and SFX instead of dialogue | (planned) |
-| A4 | placement: does it honour the authored `rect_pct` band | (planned) |
-| A7 | character consistency through `-I` reference sheets | (planned) |
-| B  | Klein baseline, same prompts, for comparison | (planned) |
-| C  | hybrid: Klein art, SenseNova lettering pass, and 2560 px | (planned) |
+| A1 | text fidelity: exact words in a small panel, 3 seeds | 10297fdd84 |
+| A2 | multi-balloon: three lines, two speakers, correct tails | 10297fdd84 |
+| A3 | captions and SFX instead of dialogue (`--no-dialog`) | 10297fdd84 |
+| A4t | placement: does it honour the authored `rect_pct` band (`--place directed`) | 1d653b01e8 |
+| A4u | layout nobody directs: compose the page from the words alone (`--place none`) | 1d653b01e8 |
+| A5f | lettering forms: speech, thought, narrator and SFX in one panel (`--forms`) | 10297fdd84 |
+| A7 | character consistency through `-I` reference sheets | f88e1b46c2 |
+| B  | Klein baseline, same prompts, for comparison | 4ba97bd451 |
+| C  | hybrid: Klein art, SenseNova lettering pass, and 2560 px | 202c1d59de |
+
+The authoritative mapping is [traceability.csv](traceability.csv) — requirement, threshold, arm,
+ticket, evidence needed and the evaluator that decides — which `publish.py` turns into the
+requirement's page. This table is the short version and drifts; that one is regenerated.
+
+A4t and A4u are the same panels told two different ways. Directed placement turned out to work well
+enough that hitting a named rectangle is not the interesting question, so it stayed as the control
+and A4u carries the requirement.
+
+## Lettering forms
+
+The model is told which *form* each piece of lettering takes, in the words the vector renderer
+already uses for it (`comic_shapes.READING_STYLES`, `render_comic_page` element styles): `speech`,
+`thought`, `whisper`, `shout`, `caption`/`narrator`, `sfx`, `plain_text`. One phrasing per form, in
+`probe.py:FORMS`, used by both prompt paths.
+
+The shapes are not interchangeable, and the wording says so: a thought bubble is a scalloped cloud
+with a trail of small clouds and **no** pointed tail, a narrator box is a square-cornered rectangle
+with **no** tail, and only `speech` and `shout` get a tail that has to reach a mouth. Ask for a
+thought bubble "pointing at the speaker's mouth" and you are asking for a speech balloon drawn
+badly.
+
+Two traps this closed. The study had only ever asked for speech balloons (and caption boxes in one
+path), so thought bubbles and narrator boxes were simply untested. And in the prose path an
+unrecognised kind fell through to "expressive sound-effect lettering" — a `thought` line would have
+been drawn as an explosion. An unknown kind is now an error, not a balloon-shaped guess.
+
+Panels carrying more than one form at once are scripted in [forms.csv](forms.csv), not in code:
+which page, which panel, which role, which form, which words.
 
 ## Instruments
 
