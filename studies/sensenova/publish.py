@@ -148,8 +148,14 @@ def manual(rows: list[dict], req: dict | None = None) -> tuple[bool, str]:
     return False, "needs a human verdict - no automated metric for this question"
 
 
+def dropped(rows: list[dict], req: dict | None = None) -> tuple[bool, str]:
+    """A question we stopped intending to answer. It is neither passed nor failing, and leaving it
+    as failing would be a small lie that outlives the reason."""
+    return False, "dropped from this study - " + str((req or {}).get("threshold", "")).strip()
+
+
 EVALUATORS = {"exact_rate": exact_rate, "cap_mm": cap_mm, "layout_rate": layout_rate,
-              "cost": cost, "manual": manual, "blind": manual}
+              "cost": cost, "manual": manual, "blind": manual, "dropped": dropped}
 
 
 def evidence_for(row: dict, renders: list[dict]) -> list[dict]:
@@ -179,6 +185,11 @@ def img(page: str, name: str) -> str:
     return f'<img src="/attachimage/{name}?page={page}&amp;file={name}" width="440" alt="{esc(name)}">'
 
 
+def verdict(ok: bool, why: str, metric: str) -> str:
+    """Three states, because a question we chose not to answer is not a question we failed."""
+    return "**PASS**" if ok else ("*dropped*" if metric == "dropped" else "not met")
+
+
 def block(row: dict, page: str, ev: list[dict]) -> list[str]:
     ok, why = EVALUATORS[row["metric"]](ev, row)
     out = [f'### {row["id"]} - {esc(row["question"])}', "",
@@ -186,7 +197,7 @@ def block(row: dict, page: str, ev: list[dict]) -> list[str]:
            f'work: [ticket {row["ticket"][:10]}](/tktview/{row["ticket"]}) '
            f'(arm {row["arm_prefix"]})  ',
            f'evaluator: {row["metric"]}, needs {row["need"]} evidence row(s)  ',
-           f'**{"PASS" if ok else "not met yet"}:** {esc(why)}', ""]
+           f'**{verdict(ok, why, row["metric"])}:** {esc(why)}', ""]
     for r in ev:
         name = att(page, Path(r["output"])) if r.get("output") else ""
         vram = (f"{float(r['peak_vram_mb']) / 1024:.1f} GB" if r.get("peak_vram_mb") else "-")
@@ -223,7 +234,7 @@ def build_body(page: str, reqs: list[dict], renders: list[dict]) -> str:
         out.append(f"| [{row['id']}](#{row['id'].lower()}) | {cell(row['question'])} | "
                    f"{cell(row['threshold'])} | [ticket {row['ticket'][:10]}](/tktview/{row['ticket']}) | "
                    f"{len(ev)} of {row['need']}{' collected' if enough else ' - **short**'} | "
-                   f"{'**PASS**' if ok else 'not met'}: {cell(why)} |")
+                   f"{verdict(ok, why, row['metric'])}: {cell(why)} |")
     out += ["", "## Evidence, by question", ""]
     for row in reqs:
         out += block(row, page, evidence_for(row, renders))
