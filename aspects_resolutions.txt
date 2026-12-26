@@ -1,0 +1,37 @@
+FLUX Klein 4B — Resolutions & Aspect Ratios
+FLUX.2 Klein 4B supports up to 4 MP (≈2560 px on the longest side) and offers 11 preset aspect ratios, including 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 4:5, 5:4, 21:9, and 9:21 
+
+Maximum resolution
+Official spec: Up to 4 MP (≈2560 px on the longest side) 
+bloomstudio.fun
+bloomstudio.fun
+.
+
+This means you can generate images at resolutions such as 2560×2560 (square), 2560×1440 (16:9), or 1440×2560 (9:16), depending on the chosen aspect ratio.
+
+Supported aspect ratios 
+
+FLUX.2 Klein 4B provides 11 preset aspect ratios:
+
+1:1 (square)
+16:9 (widescreen)
+9:16 (vertical)
+4:3
+3:4
+3:2
+2:3
+4:5
+5:4
+21:9 (ultra‑widescreen)
+9:21 (vertical ultra‑widescreen)
+
+These presets cover most common creative, social media, and cinematic formats.
+
+Additional notes
+Quality tiers: HD and 2K outputs are available 
+
+Speed: Generates in seconds, making it suitable for rapid prototyping and interactive workflows 
+
+Reference image support: Yes; negative prompts are not supported 
+
+In short: If you need high‑resolution (up to 4 MP) and flexible aspect ratios for creative or commercial use, FLUX.2 Klein 4B offers a broad set of presets and fast generation, making it a versatile choice for both social media and cinematic formats.

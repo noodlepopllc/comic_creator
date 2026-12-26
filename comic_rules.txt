@@ -1,0 +1,33 @@
+Standard Western comic book layout and lettering rely on established conventions that guide the reader's eye effortlessly from panel to panel without confusion.
+
+1. Page & Panel Layout Rules
+
+• Follow the Z-Path: Readers scan left-to-right, then top-to-bottom. Arrange panels in clear horizontal tiers (rows). Avoid stacking two vertical panels next to a single tall panel unless the reading order is unmistakable.
+• Keep Gutter Widths Consistent: Standard gutters (the space between panels) are typically 3–5 mm (or ~10–14 pt). Horizontal gutters between rows are often slightly wider than vertical gutters between panels in the same row to reinforce horizontal reading flow.
+• Cap Panels per Page: Aim for 4 to 6 panels on a standard page. More than 8 panels makes bubbles cramped and crowds out the art; fewer than 3 is best reserved for splash pages or dramatic reveals.
+• Vary Panel Shapes for Pacing: Use uniform square/rectangular grids for steady dialogue or calm moments, wide horizontal panels for establishing shots or slow movement, and tall vertical panels for height, falling, or sudden shock.
+• Save Page-Turn Reveals: Place cliffhangers, plot twists, or big visual reveals in the bottom-right panel of an odd-numbered (right-hand) page so the reader experiences the surprise when turning the page.
+
+2. Character Facing & Staging (Cinematography)
+
+• Respect the 180-Degree Rule: In a two-person conversation, keep Character A on the left looking right, and Character B on the right looking left across consecutive panels. Flipping their sides without a clear camera move disorients the reader.
+• Face Action Into the Page: Characters running, looking, or pointing should generally face toward the spine/center or toward the right (forward in reading order), pulling the reader's eye into the next panel rather than off the edge of the page.
+• Leave "Lettering Headroom": Compose shots with negative space (sky, blank wall, ceiling) in the top 25–35% of the panel so speech bubbles don't cover faces, hands, or key action.
+
+3. Speech Bubble Placement & Tails
+
+• Read Top-to-Bottom, Left-to-Right: Within a single panel, the first spoken bubble must sit higher (or further left) than the reply. Vertical height wins over horizontal position—a bubble on the right that is significantly higher than one on the left will be read first.
+• Never Cross Bubble Tails: If Character B (on the right) speaks before Character A (on the left), either swap their positions in the panel or place Character B's bubble high on the left with a long tail—never let two tails intersect.
+• Aim Tails at the Mouth (and Stop Short): Point the tip of the tail directly toward the speaker's mouth, stopping 10–20% away from their face so it doesn't touch or obscure their expression. Keep tail curves gentle rather than sharp zig-zags.
+• Mind the Panel Borders: Keep bubbles slightly inside the panel border with breathing room, or intentionally overlap the border cleanly—avoid awkwardly grazing or tangenting the panel line.
+
+4. Text Volume & Typography Rules
+
+• 25–35 Words Max per Bubble: Keep individual bubbles punchy (ideally 1–3 short sentences). If a character has a long monologue, split it into linked/stacked bubbles (connected by a small bridge or gap) rather than one giant wall of text.
+• 50–75 Words Max per Panel: Across all bubbles and captions in a single panel, try not to exceed ~75 words so the text doesn't swallow the artwork.
+• Diamond / Oval Text Shaping: Break lines manually so the text block forms an oval or diamond shape (short top line, wider middle lines, short bottom line) rather than ragged, boxy paragraphs.
+• Generous Internal Padding: Leave roughly the width/height of one uppercase letter ("M" or "I") of whitespace between the text and the inside edge of the bubble border.
+• Upper-Case & Crossbar "I": Traditional comic lettering uses all-caps with a crossbar "I" exclusively for the personal pronoun "I" (and unbarred "I" inside words like IN or TIME).
+If you are putting together a specific page or automated layout script, let me know:
+• Your page aspect ratio or target dimensions (e.g., standard US comic 6.625" × 10.25", webtoon vertical, or square)
+• Whether you want concrete pixel/point spacing formulas or layout validation rules for checking bubble collisions and reading order

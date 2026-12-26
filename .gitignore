@@ -1,0 +1,34 @@
+# What this repo holds is the pipeline: the tools, the skills that tell them what to do, and the model
+# launcher. Everything a run produces is generated data and stays out - one issue is tens of megabytes of
+# JPEG and PDF, and the manifest that describes it is written again from the story.
+
+# Environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.uv/
+
+# The diffusion weights and the worker's log: downloaded and generated, never authored
+/models/
+*.log
+
+# An issue folder is one book: story output, character sheets, panel art, page PDFs, the merged issue
+/issue_*/
+/pages/
+/refs/
+/comic_manifest.json
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.mp4
+
+# The pipeline's own memory, written as it works
+/learnings.db
+/learnings.db-*
+
+# Scratch: the quality suite's sandbox and one-off probes
+/_quality/
+/files/tmp/

@@ -1,0 +1,27 @@
+American 1980s comic book style
+
+Alora is not bound or in chains, she is simply kept in the dungeon against her will, powerful magic prevents her from leaving
+
+Characters:
+- Alora: 23 year old princess, wearing a tattered burlap sack dress tied at the waist with thick rustic twine, messy blonde hair, athletic, slender, beautiful
+- Quin: sorceress age 29, believes rightful queen, aunt of Alora, low cut fitted regal red dress with gold embroidery and a slit down the side, 
+    black hair in a bun, a spiked black iron crown that has a glowing green emerald in the center is atop her head
+
+Location: 
+damp and dark medieval style dungeon in a fantasy world of high magic, adorned in mysterious runes 
+and a mysterious blood stained altar surrounded by candles, room is lit by dim torchlight
+
+Motivations:
+- Alora wants to be free.
+- Quin wants her sister Alora's mother to step down and make her the queen.
+
+Spark:
+Alora has been captured by Quin and is now being kept in a dungeon.
+
+Story Goal:
+Quin wants to convince Alora she isn't evil, her crown was stolen and her mother is secretly a witch.
+Quin only learned the dark arts in order to combat her sister.
+Alora wants to be freed and her aunt Quin to be punished.
+
+Initial Situation:
+Alora is standing in front of Quin beneath an abandoned castle in a dark dank dungeon.
