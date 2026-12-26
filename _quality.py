@@ -1674,6 +1674,50 @@ check("a page is finished when the files say so, not when the conversation stopp
       "if page_complete(manifest, n):" in _src and "max_steps_error" in _src, "")
 check("an unfinished page is named with what the files still miss, and worked once more",
       "page_status(manifest, n)" in _src and "for attempt in (1, 2):" in _src, "")
+
+# ---- the framework contract ------------------------------------------------------------------------
+# Dependencies float here on purpose: the pipeline is built against whatever smolagents does next, so a
+# breaking move should cost seconds here rather than arrive as a run that quietly stopped finishing pages.
+# (It has already paid for itself once: the token count the driver prints moved off `get_total_tokens()`
+# onto `token_usage.total_tokens`, which surfaced as a page report with no cost on it and no error.)
+# Every line below is a name the driver or every tool already leans on. None of them touches a model, a
+# server or a file, which is why the suite can say in two minutes what a live run would take an hour to
+# discover.
+import dataclasses as _dc
+import inspect as _insp
+import smolagents as _sa
+from tools.bubble_planner import place_panel_text as _plan_tool
+
+_NAMES = ("ChatMessage", "MessageRole", "OpenAIServerModel", "ToolCallingAgent", "ToolCollection",
+          "CodeAgent", "Tool", "tool")
+check("the framework still hands over every name the run is built from",
+      all(hasattr(_sa, n) for n in _NAMES), [n for n in _NAMES if not hasattr(_sa, n)])
+check("a finished conversation still reports a state, and out of steps is still one of its values",
+      _dc.is_dataclass(_sa.RunResult)
+      and any(f.name == "state" and "max_steps_error" in str(f.type) for f in _dc.fields(_sa.RunResult)),
+      [f.name for f in _dc.fields(_sa.RunResult)] if _dc.is_dataclass(_sa.RunResult) else _sa.RunResult)
+check("a page is still run the way the driver runs it: under a step cap, with the full result asked for",
+      {"max_steps", "return_full_result"} <= set(_insp.signature(_sa.MultiStepAgent.run).parameters),
+      list(_insp.signature(_sa.MultiStepAgent.run).parameters))
+check("a specialist still takes its tools, its model, and a step cap it inherits from the base agent",
+      {"tools", "model"} <= set(_insp.signature(_sa.ToolCallingAgent.__init__).parameters)
+      and "max_steps" in set(_insp.signature(_sa.MultiStepAgent.__init__).parameters),
+      list(_insp.signature(_sa.ToolCallingAgent.__init__).parameters))
+check("the guard on the local model can still build a message and read a role back off one",
+      _dc.is_dataclass(_sa.ChatMessage)
+      and {"role", "content"} <= {f.name for f in _dc.fields(_sa.ChatMessage)}
+      and getattr(_sa.ChatMessage(role=_sa.MessageRole.USER,
+                                  content=[{"type": "text", "text": "x"}]), "role", None)
+      == _sa.MessageRole.USER, "")
+check("what a page cost is still readable off the result, whatever the framework calls it this month",
+      "token_usage" in {f.name for f in _dc.fields(_sa.RunResult)}
+      and "total_tokens" in {f.name for f in _dc.fields(_sa.monitoring.TokenUsage)}
+      and "run_tokens" in _src and "token_usage" in _src,
+      [f.name for f in _dc.fields(_sa.RunResult)])
+check("a documented python function still becomes a tool an agent can be handed",
+      getattr(_plan_tool, "name", "") == "place_panel_text"
+      and callable(getattr(_plan_tool, "forward", None)) and len(str(_plan_tool.description)) > 40
+      and bool(_plan_tool.inputs), (type(_plan_tool).__name__, getattr(_plan_tool, "name", None)))
 check("`12-20` is nineteen conversations and `12` is one, whatever spelling it arrives with",
       parse_pages("12-20") == list(range(12, 21)) and parse_pages("12 to 14") == [12, 13, 14]
       and parse_pages("12") == [12] and parse_pages("") == [], parse_pages("12-20"))

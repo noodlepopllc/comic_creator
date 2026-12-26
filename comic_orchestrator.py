@@ -283,6 +283,21 @@ def _patched_session_init(self, *args, **kwargs):
 
 mcp.ClientSession.__init__ = _patched_session_init
 
+
+def run_tokens(out) -> int:
+    """What one page conversation cost, read from whichever token API this version of the framework has.
+
+    The result object has moved this once already - it is `token_usage.total_tokens` now, and used to be a
+    `get_total_tokens()` method - and reading it through one hard-coded name is how the per-page token
+    line went quiet without ever raising an error. Both spellings are tried, and a result that reports no
+    usage is zero, not a crash: the cost of a page is worth printing, but never worth failing a run.
+    """
+    usage = getattr(out, "token_usage", None)
+    if usage is not None:
+        return int(getattr(usage, "total_tokens", 0) or 0)
+    return int(getattr(out, "get_total_tokens", lambda: None)() or 0)
+
+
 with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
     # Three single-job specialists. Each one gets only the tools its own skill describes, so it cannot
     # drift into another's work: layout writes data, illustrator writes pixels, letterer writes coordinates.
@@ -472,7 +487,7 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
                 raise SystemExit(1)
             print("    one more conversation to finish it, briefed from the files", flush=True)
         worked.append(n)
-        got = getattr(out, "get_total_tokens", lambda: None)()
+        got = run_tokens(out)
         print(f"--- page {n} done" + (f": {got:,} tokens in this conversation" if got else "")
               + " ---", flush=True)
     if not worked:
