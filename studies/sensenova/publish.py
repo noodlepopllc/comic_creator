@@ -247,7 +247,7 @@ def build_body(page: str, reqs: list[dict], renders: list[dict]) -> str:
     out += ["", "## How these numbers can mislead", "",
             "- *Does lettering cover a face* compares the OCR box with the face boxes in the issue manifest. The model places faces where it likes, so the box is the planned position, not the drawn one: a *yes* can be a false alarm and a *no* can hide a real collision. The editor's eye-read on the same render is the check against that.",
             "- A result computed from one seed is an existence proof, not a rate. The matrix says so on the row.",
-            "- Renders are 1024–1792 px on the long side, not print size, so legibility in millimetres is a projection of 220 ppi, not a proof.",
+            "- Legibility in millimetres uses the panel's own print size from the issue manifest, which is the size the page is laid out at. It used to divide pixels by the planner's 220 ppi pixel budget; at 268-425 ppi actual, that flattered every cap height by 1.2x-1.9x. A row with no print size still falls back to 220 ppi and is called out here.",
             "- The model's output is stochastic. Everything here is unproofed: same command, different machine, different result.", ""]
     out += ["## Evidence not mapped to any question", ""]
     out += ([f"- page {r['page']} panel {r['panel']} arm {r['arm']} - add a traceability.csv row "

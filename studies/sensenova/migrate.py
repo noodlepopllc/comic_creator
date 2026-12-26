@@ -59,15 +59,20 @@ def sync_tickets(rows: list[dict]) -> str:
                        "the feasibility page that justifies it."})
         print("requirement:", req)
     for row in rows:
+        title = "Migration %s: %s" % (row["id"], row["step"])
         if row["ticket"]:
+            # The CSV is the editor of record: when a step is rethought, the board follows it.
+            P.fossil("ticket", "set", row["ticket"], "title", title)
+            P.fossil("ticket", "set", row["ticket"], "verify", row["exit_gate"])
+            P.fossil("ticket", "set", row["ticket"], "priority", row["why"])
             continue
-        row["ticket"] = create("Migration %s: %s" % (row["id"], row["step"]), {
+        row["ticket"] = create(title, {
             "subsystem": row["subsystem"], "parent": req, "verify": row["exit_gate"],
             "comment": "Plan row %s of /wiki/%s.\nWhy: %s\nExit gate: %s\nEvidence: /wiki/%s"
                        % (row["id"], PAGE, row["why"], row["exit_gate"], P.slug())})
         print("%s: %s" % (row["id"], row["ticket"][:10]))
     with PLAN.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys(, lineterminator="\n")))
         w.writeheader()
         w.writerows(rows)
     return req

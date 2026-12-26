@@ -34,7 +34,7 @@ MAX_LONG = 2560       # documented ceiling for these models
 SNAP = 16             # DiTs want dimensions on a multiple
 
 COLUMNS = [
-    "arm", "page", "panel", "dialog", "model", "steps", "seed", "width", "height",
+    "arm", "page", "panel", "dialog", "model", "steps", "seed", "width", "height", "print_in",
     "seconds", "peak_vram_mb", "authored_text", "asked_forms", "rendered_text", "accuracy",
     "cap_height_px", "cap_height_mm", "region_hit", "tail_on_head", "face_overlap",
     "crosses_border", "form_colour", "output", "prompt", "notes",
@@ -363,7 +363,7 @@ def append_row(row):
     WORK.mkdir(parents=True, exist_ok=True)
     fresh = not CSV_PATH.exists()
     with CSV_PATH.open("a", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=COLUMNS)
+        w = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
         if fresh:
             w.writeheader()
         w.writerow(dict((k, row.get(k, "")) for k in COLUMNS))
@@ -418,6 +418,7 @@ def main():
             for seed in seeds:
                 fh.write(json.dumps({"arm": arm, "page": a.page, "panel": a.panel, "seed": seed,
                                      "width": w, "height": h, "steps": a.steps, "refs": refs,
+                                     "print_in": ",".join(str(x) for x in (pan.get("print_in") or [])),
                                      "output": str(WORK / ("%s_p%02d_panel_%02d_s%d.png" % (arm, a.page, a.panel, seed))),
                                      "prompt": prompt, "authored_text": authored,
                                      "asked_forms": " | ".join(k for k, _ in texts),
@@ -432,6 +433,7 @@ def main():
             secs, peak = render(prompt, out_base, w, h, seed, refs)
         except RuntimeError as exc:
             append_row({"arm": arm, "page": a.page, "panel": a.panel, "seed": seed, "width": w, "height": h,
+                        "print_in": ",".join(str(x) for x in (pan.get("print_in") or [])),
                         "model": "sensenova", "steps": a.steps, "seconds": 0, "authored_text": authored,
                         "asked_forms": " | ".join(k for k, _ in texts),
                         "notes": "FAILED: " + str(exc)[:400]})
@@ -440,7 +442,8 @@ def main():
         append_row({"arm": arm, "page": a.page, "panel": a.panel,
                     "dialog": "signage-only" if a.no_dialog else "baked",
                     "model": "sensenova-edit" if refs else "sensenova", "steps": a.steps, "seed": seed,
-                    "width": w, "height": h, "seconds": round(secs, 1), "peak_vram_mb": peak,
+                    "width": w, "height": h, "print_in": ",".join(str(x) for x in (pan.get("print_in") or [])),
+                    "seconds": round(secs, 1), "peak_vram_mb": peak,
                     "authored_text": authored, "asked_forms": " | ".join(k for k, _ in texts),
                     "output": out_base + ".png", "prompt": prompt,
                     "notes": "measured fields still to fill"})

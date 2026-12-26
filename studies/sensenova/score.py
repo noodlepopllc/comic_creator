@@ -177,6 +177,23 @@ def form_colour(row, objs):
     return "; ".join(out)
 
 
+def print_inches(row, w_px, h_px):
+    """How many printed INCHES this panel's full width and height occupy.
+
+    shape.py measures letters in pixels and converts at a house 220 PPI, which is right only when the
+    render is exactly print resolution. This book's panels are laid out at 268-425 PPI, so pixels
+    divided by 220 flattered every cap height by 1.2x-1.9x. Legibility is about the printed page, so
+    the panel's own inches win, and the assumed PPI is reported when a row has none.
+
+    Callers hold positions as a percentage of the image, so this returns TOTAL inches, not inches per
+    pixel: a span's millimetres are its fraction of the image times these.
+    """
+    nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", row.get("print_in") or "")]
+    if len(nums) >= 2 and min(nums) > 0:
+        return nums[0], nums[1]
+    return w_px / PRINT_PPI, h_px / PRINT_PPI
+
+
 def score_row(row, do_read=True):
     png = Path(row.get("output") or "")
     if not png.is_absolute():
@@ -184,6 +201,9 @@ def score_row(row, do_read=True):
     if not png.is_file():
         return {"notes": "no output file at " + str(png)}
     import shape as S
+    from PIL import Image
+    w_px, h_px = Image.open(png).size
+    inch_px, inch_py = print_inches(row, w_px, h_px)
     objs = S.objects(str(png))
     form, dets = [], []
     for gi, o in enumerate(objs):
@@ -192,7 +212,7 @@ def score_row(row, do_read=True):
                                          ",".join(str(int(v)) for v in o["pct"])))
         for d in o["dets"]:
             dets.append({"text": d["text"], "conf": d["conf"], "pct": d["pct"], "obj": gi,
-                         "h_mm": round((d["box"][3] - d["box"][1]) / PRINT_PPI * 25.4, 2)})
+                         "h_mm": round((d["pct"][3] - d["pct"][1]) / 100.0 * inch_py * 25.4, 2)})
     authored = row.get("authored_text") or ""
     heights = [d["h_mm"] for d in dets if d["h_mm"] > 1.0]
     edge = [d for d in dets if any(v <= 1.0 or v >= 99.0 for v in d["pct"][:2] + d["pct"][2:])]
@@ -262,7 +282,7 @@ def main():
                  (vals.get("editor_read") or "")[:600]))
         tmp = CSV.with_suffix(".tmp")
         with tmp.open("w", newline="", encoding="utf-8") as fh:
-            w = csv.DictWriter(fh, fieldnames=fields)
+            w = csv.DictWriter(fh, fieldnames=fields, lineterminator="\n")
             w.writeheader()
             w.writerows(rows)
         tmp.replace(CSV)

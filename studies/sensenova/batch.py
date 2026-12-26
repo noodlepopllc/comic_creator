@@ -113,6 +113,7 @@ def main():
                       "dialog": j.get("dialog", ""), "model": "sensenova-edit" if refs else "sensenova",
                       "steps": j.get("steps", 8), "seed": j["seed"],
                       "width": img.size[0], "height": img.size[1], "seconds": round(dt, 1),
+                      "print_in": j.get("print_in", ""),
                       "peak_vram_mb": pk.peak, "authored_text": j.get("authored_text", ""),
                       "asked_forms": j.get("asked_forms", ""),
                       "output": str(out), "prompt": j["prompt"],
