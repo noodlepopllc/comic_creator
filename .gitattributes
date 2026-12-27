@@ -9,3 +9,8 @@
 *.ps1 text eol=crlf
 
 *.toml text eol=lf
+
+# Dotfiles at the root match no *.ext pattern, so git smudges them to CRLF on checkout
+# and fossil then refuses the commit. Pin them explicitly.
+.gitattributes text eol=lf
+.gitignore text eol=lf
