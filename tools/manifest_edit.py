@@ -145,19 +145,19 @@ def _cast_audit(panel: dict, where: str) -> str:
                 "not cast members but a crowd, say so and the count stops asking: "
                 f'edit_manifest("{where}.extra_figures", "two guards at the door").')
     return (f"{where} lists {len(cast)} characters and was recorded with {drawn} head"
-            f"{'' if drawn == 1 else 's'} - lettering will set a bubble over the one that is not there. "
+            f"{'' if drawn == 1 else 's'} - someone on this panel has no face in the drawing. "
             f'Record every head with edit_manifest("{where}.face_boxes.-", "34, 8, 62, 42"), or take '
             "the name nobody drew out of `cast`.")
 
 
 def promotion_gate(dst_path: str, manifest_path: str = "comic_manifest.json") -> str:
-    """Refuse a panel promotion whose art never answered the drawn-in-lettering question, else "".
+    """Refuse a panel promotion whose lettering was never recorded, else "".
 
-    Nothing downstream can see the difference between clean art and art the generator lettered itself: a
-    drawn-in balloon reads as free air to the lettering solver, so vector bubbles land on top of ghost
-    balloons and the page ships with two of them. Only whoever looks at the raw picture can tell, so the
-    answer is made a condition of calling the art finished - and it is recorded on the panel, where
-    anyone can read it afterwards.
+    The panels arrive lettered: the balloons, thought clouds and narrator boxes the model draws are the
+    page's lettering, and the assembler puts the picture on the paper exactly as it came. So the one
+    thing nothing downstream can work out is whether the dialogue the page planned actually reached the
+    art. Only whoever looks at the raw panel can say, so that answer is made a condition of calling the
+    art finished - and it is recorded on the panel, where anyone can read it afterwards.
 
     The refusal has to be readable as one instruction. It is returned in the middle of a tool call that
     is about to be retried verbatim, so a paragraph of background is a paragraph the agent will not act
@@ -174,23 +174,35 @@ def promotion_gate(dst_path: str, manifest_path: str = "comic_manifest.json") ->
     where = f"pages.{int(m.group(1))}.panels.{int(m.group(2))}"
     answer = str(pinfo.get("baked_text", "")).strip()
     if not answer:
-        return (f'BLOCKED - answer the drawn-in-lettering question first: run '
-                f'edit_manifest("{where}.baked_text", "clean") if the picture holds no speech balloon, '
-                'caption box or readable word, then call copy_workspace_file again. Marks that belong to '
-                'the setting (runes on a wall, a mural, a sign) are set dressing, not lettering: answer '
-                '"clean" and spend no edit pass on them.')
-    if answer.lower() in ("clean", "none", "no", "no text", "no lettering"):
-        return _cast_audit(pinfo, where)
+        return (f'BLOCKED - say what this panel\'s lettering says first: run '
+                f'edit_manifest("{where}.baked_text", "clean") if the picture holds no balloon, caption '
+                'box or readable word, otherwise name the balloons, boxes and sound effects it does hold '
+                "and what they say, then call copy_workspace_file again. Marks that belong to the "
+                'setting (runes on a wall, a mural, a sign) are set dressing: answer "clean" for them '
+                'and spend no edit pass on them.')
     low = answer.lower()
-    if any(w in low for w in SET_DRESSING) and not any(w in low for w in DRAWN_LETTERING):
-        # set dressing: the panel is promotable and no edit pass is owed for it
+    given = [str(ln.get("text", "") if isinstance(ln, dict) else ln).strip()
+             for ln in (pinfo.get("lines") or [])]
+    given = [g for g in given if g]
+    silent = answer.lower() in ("clean", "none", "no", "no text", "no lettering")
+    dressing = any(w in low for w in SET_DRESSING) and not any(w in low for w in DRAWN_LETTERING)
+    if silent or dressing:
+        if given:  # the page wrote this panel's lettering and the picture never drew it
+            return (f'BLOCKED - {where} was given {len(given)} line{"s" if len(given) != 1 else ""} of '
+                    'dialogue and the art carries none of it: "' + " | ".join(given)[:220] +
+                    '". Take the panel back at its own `recommended_px` with each line named as a '
+                    'balloon, narrator box or sound effect drawn into the picture, then record what the '
+                    f'new art says with edit_manifest("{where}.baked_text", "...").')
         return _cast_audit(pinfo, where)
-    return (f'BLOCKED - this panel reports "{answer}", and lettering drawn into the art is the one thing '
-            'the vector lettering cannot work around: its own bubbles land on top of it. Spend one edit '
-            'pass on "remove all text, letters and speech balloon shapes, keep the figures, poses, '
-            f'lighting and background identical", then edit_manifest("{where}.baked_text", "clean"), '
+    if not given:  # lettering nobody planned, on a panel that was given no words
+        return (f'BLOCKED - this panel reports "{answer}", but it was planned with no dialogue, so that '
+                'lettering belongs to nobody. Spend one edit '
+                'pass on "remove all text, letters and speech balloon shapes, keep the figures, poses, '
+                f'lighting and background identical", then edit_manifest("{where}.baked_text", "clean"), '
             "then promote. If those marks are part of the room rather than a balloon (runes, a mural, a "
             'sign), answer "clean" instead - do not paint over furniture.')
+    # the panel says what it drew and the page gave it those words: promotable, subject to the count
+    return _cast_audit(pinfo, where)
 
 
 def _parts(path: str):
@@ -337,14 +349,11 @@ def _panel_gaps(panel: dict, where: str) -> list:
 
 
 def _lines_audit(path: str, manifest_path: str) -> str:
-    """Measure a panel's dialogue the moment it is written, and put the numbers back on the panel.
+    """Check a panel's dialogue the moment it is written, and save whatever the words contradict.
 
-    A page is usually planned before anyone has written a word of it, so `plan_comic_page` measures every
-    panel at zero words and every size-versus-words rule passes on empty data. The lines arrive afterwards
-    through this tool, and this is the last moment they are free to change: after the art exists, the same
-    sentence costs a redraw. The panel's `words`/`speakers`/`word_budget` are rewritten here for the same
-    reason - a planned-zero left sitting in the manifest is what makes a page look measured when it never
-    was.
+    The words are free right here and expensive later: after the art exists, a line that belongs in the
+    next panel costs a redraw. Nothing measures them against the paper any more - the panel is drawn with
+    its lettering already in it - but the two things a line can contradict are still checked.
     """
     p = _parts(path)
     if len(p) < 5 or p[0] != "pages" or p[2] != "panels" or p[4] != "lines":
@@ -354,16 +363,9 @@ def _lines_audit(path: str, manifest_path: str) -> str:
         panel = man["pages"][p[1]]["panels"][p[3]]
     except (KeyError, IndexError, TypeError, FileNotFoundError, json.JSONDecodeError):
         return ""
-    lines, rect = panel.get("lines") or [], panel.get("pdf_rect")
-    if not isinstance(lines, list) or not isinstance(rect, list):
-        return ""   # a panel with no printed size yet has nothing to be measured against
-    try:  # late import: plan_comic_page imports from this module
-        from tools.plan_comic_page import panel_word_report
-    except ImportError:  # run as a bare module next to its own tools
-        from plan_comic_page import panel_word_report
-    nums, rejects, overs, notes = panel_word_report(rect, lines, p[3])
-    panel.update(nums)
-    # Two numbers the words themselves contradict. `cast` is who the illustrator draws a reference sheet
+    if not isinstance(panel.get("lines") or [], list):
+        return ""
+    # Two things the words themselves contradict. `cast` is who the illustrator draws a reference sheet
     # for, so a speaker left out of it arrives as an unnamed extra saying a named character's line - and
     # lines are usually written here, long after the plan built `cast` from whatever existed then.
     # `dialogue_load` is the other one: it is the label the grid was chosen with, and it stops being true
@@ -371,10 +373,7 @@ def _lines_audit(path: str, manifest_path: str) -> str:
     gaps = _panel_gaps(panel, f"pages.{p[1]}.panels.{p[3]}")
     with _locked(manifest_path):
         _save(manifest_path, man)
-    found = "; ".join(rejects + overs + notes)
-    says = ([f"\nThose lines measured against the panel's printed size: {found}. The words are free"
-             " right now and expensive later - cut or split a line here, or ask page_layout for a bigger"
-             " frame, rather than rendering the art and finding out afterwards."] if found else [])
+    says: list[str] = []
     if gaps:
         says.append(f"\nWorth knowing: {'; '.join(gaps)}.")
     return "".join(says)
@@ -388,19 +387,19 @@ def edit_manifest(
     manifest_path: str = "comic_manifest.json",
 ) -> str:
     """
-    Changes ONE value in comic_manifest.json so a single panel, bubble or coordinate can be revised
+    Changes ONE value in comic_manifest.json so a single panel or field can be revised
     without re-sending the whole manifest. Reports the old and new value; then re-render to look at it.
 
     Path syntax is dot separated, list entries by index, and ".-" appends to a list:
       edit_manifest("pages.1.panels.2.story_beat", "<what this panel shows, who is in it, what it sells>")
       edit_manifest("pages.1.panels.2.dialogue_load", "heavy")
       edit_manifest("pages.1.page_goal", "<the turn this page turns, from story.md>")
-      edit_manifest("pages.1.panels.2.elements.-", '{"style":"speech","text":"<the line, in the speaker\'s words>","rect_pct":[50,2,96,20],"tail_tip_pct":[48,40],"font_size":8.5}')
-      edit_manifest("pages.1.panels.2.elements.0.rect_pct", "46, 2, 98, 26")
-      edit_manifest("pages.1.panels.2.elements.1", delete=True)
+      edit_manifest("pages.1.panels.2.qc_flags", "[]")
+      edit_manifest("pages.1.panels.2.frame_win_pct", "10, 30, 90, 78")
+      edit_manifest("pages.1.panels.2.face_boxes.-", "34, 8, 62, 42")
 
     Args:
-        path: Dot path of the node to change, e.g. "pages.1.panels.2.elements.0.rect_pct".
+        path: Dot path of the node to change, e.g. "pages.1.panels.2.story_beat".
         value: New value as JSON. Bare "50, 1, 98, 24" becomes a number list, anything that is not
             JSON is stored as a string. Ignored when delete=True.
         delete: Remove that key or list entry instead of setting it.

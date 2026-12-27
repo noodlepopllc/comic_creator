@@ -1,0 +1,9 @@
+page,panel,arm,seed,src_px,print_in,ppi_as_manifest,ppi_on_page,cap_height_mm_print,min_cap_mm,meets_floor,output
+2,1,A7,42,1056x832,"3.675,2.896",364.1,287.3,2.72;3.02;3.24,2.72,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A7_p02_panel_01_s42.png
+2,2,A7,42,1056x832,"3.675,2.896",364.1,287.3,,0,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A7_p02_panel_02_s42.png
+2,3,A7,42,1056x832,"3.675,2.896",364.1,287.3,1.25,1.25,no,C:\Users\drift\create_comic\files\tmp\sens_feas\A7_p02_panel_03_s42.png
+2,4,A9,42,1056x832,"3.675,2.896",364.1,287.3,6.84,6.84,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A9_p02_panel_04_s42.png
+2,5,A9,42,1536x1216,"7.343,5.813",268.5,209.2,6.84;7.62,6.84,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A9_p02_panel_05_s42.png
+3,1,A9,42,1216x960,"5.124,4.045",326.5,237.3,3.84;3.84;4.17;4.71;4.93,3.84,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A9_p03_panel_01_s42.png
+3,2,A1t,42,672x1120,"2.507,4.178",357.4,268.1,6.37;8.06;15.28,6.37,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A1t_p03_panel_02_s42.png
+3,5,A1t,42,1792x928,"7.850,4.065",300.7,228.3,5.27;5.37;5.37;5.99;7.12;7.43;9.6,5.27,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A1t_p03_panel_05_s42.png

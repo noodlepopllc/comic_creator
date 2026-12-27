@@ -1,0 +1,9 @@
+id,question,threshold,arm_prefix,ticket,need,metric
+R1,Accuracy - does it render our authored string character for character punctuation included,">= 15 of 18 dialog-carrying renders exact; one wrong letter fails that render",A1,10297fdd84,18,exact_rate
+R2,Legibility - at real printed size is baked dialog readable without zoom,measured cap height >= 2.0 mm at 220 PPI and two readers read it off the 150 DPI preview,A1,10297fdd84,6,cap_mm
+R3,Layout - can the model compose its own lettering so a panel reads well without being told where to put anything,">= 5 of 6 renders keep lettering clear of faces and inside the panel with unambiguous tails, unprompted",A4u,1d653b01e8,6,layout_rate
+R4,Consistency - same character across 3 sequential panels via the edit path with a char sheet,at most one visible drift in hair outfit or face shape across the three panels,A7,f88e1b46c2,3,manual
+R5,Expressive type - SFX lettering signage caption boxes: better or worse than vector,judged side by side against the vector lettering already shipped,A2,10297fdd84,3,manual
+R6,Art quality - not worse than FLUX.2 Klein 4B on the same beats and references,baseline arm B cancelled rather than run: with lettering drawn by the model the Klein comparison is no longer the deciding question. Superseded by migration steps S9 (print size) and S13 (a whole issue),B,4ba97bd451,0,dropped
+R7,Cost - seconds per panel and peak VRAM at 4-step and 8-step LoRA,report both; flag anything over 3x Klein per panel,A1,10297fdd84,1,cost
+R8,Lettering forms - thought bubbles and narrator boxes drawn as themselves,">= 5 of 6 renders draw each requested form as that form: thought cloud of puffs with no tail into a mouth, narrator box a square-cornered box with no tail, speech balloon tailed to the speaker",A5f,10297fdd84,6,manual

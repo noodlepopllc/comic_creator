@@ -4,10 +4,8 @@ import re
 import textwrap
 import cv2
 import numpy as np
-import fitz
 from smolagents import tool
 
-from . import comic_shapes as shapes
 from .discoveries import discoveries_for, plan_tokens
 from .manifest_edit import _load, _save
 
@@ -25,11 +23,6 @@ PRINT_PPI = 220.0
 MAX_PX = 2560        # documented longest side (aspects_resolutions.txt); 2K is what it was trained at
 MIN_LONG = 896       # never send the model a postage stamp: below this, buy extra pixels anyway
 BLEED = 1.2          # panels are drawn 20% larger than their frame so a trim only ever cuts bleed
-# The panel size comic_rules.txt's 50-75 words assumes: a quarter of a 6.63x10.25 in trim. A panel
-# smaller than that cannot hold the same type at a readable size, so its word budget shrinks with its
-# printed area. Measured here, before the art, because the same copy in a third-page panel is the same
-# `dialogue_need` fraction as in a splash - area says nothing about how big the type has to be.
-REF_PANEL_IN2 = 15.0
 # A page's trim is 6.63x10.25 in, so a 3x2 grid gives roughly 15 in² a panel and a 4x2 grid roughly
 # 7.5. Which is to say the grid decides what a panel can hold before a word of it is written: two people
 # talking want a landscape quarter-page, and a panel the size of a postage stamp is one line, a reaction
@@ -121,76 +114,6 @@ def _canvas(box_w: float, box_h: float, long_side: int, cap: int = MAX_PX) -> tu
             best = (err, w, h)
     return best[1], best[2]
 
-def panel_word_report(pdf_rect, lines: list, label: str = "") -> tuple:
-    """Measure one panel's dialogue against the paper it prints on.
-
-    The same arithmetic for both moments the words exist: inside `plan_comic_page`, and afterwards when
-    `edit_manifest` writes `lines` into a panel that was already planned. The second one is why this is a
-    function at all - a page planned before anyone wrote its dialogue measures every panel at zero words,
-    so on a real run the size-versus-words rules never fire once. One implementation, two callers, so the
-    sentence reads the same whichever moment it came from.
-
-    Returns (numbers, rejects, overs, notes): what to keep on the panel, what makes this layout
-    unworkable, what this panel cannot hold, and what is worth knowing. `label` only names the panel
-    inside the sentences; everything else here is the arithmetic comic_rules.txt §4 describes in prose.
-    """
-    x0, y0, x1, y1 = pdf_rect
-    bounds = fitz.Rect(x0, y0, x1, y1)
-    in2 = (x1 - x0) * (y1 - y0) / 5184.0
-    dims = f"{(x1 - x0) / 72:.2f}x{(y1 - y0) / 72:.2f} in ({round(in2)} in²)"
-    who = f"panel {label} " if label else "this panel "
-    font_path = shapes.HOUSE_FONT  # measured in the face the page will actually be lettered in
-    est_font = shapes.get_font(font_path if os.path.exists(font_path) else None)
-    need = 0.0
-    for ln in lines:
-        kind = str(ln.get("kind", "speech")) if isinstance(ln, dict) else "speech"
-        if kind not in shapes.DIALOGUE_STYLES:
-            continue
-        need += shapes.lettering_frac(
-            str(ln.get("text", "")) if isinstance(ln, dict) else str(ln), bounds, style=kind,
-            font=est_font, font_name="comic" if est_font else "helv",
-            inner=shapes.TEXT_INSET.get(kind, (0.12, 0.12)),
-            puff=shapes.THOUGHT_PUFF if kind == "thought" else 0.0)
-    said = [str(ln.get("text", "")) if isinstance(ln, dict) else str(ln) for ln in lines]
-    words = sum(shapes.word_count(t) for t in said)
-    longest = max((shapes.word_count(t) for t in said), default=0)
-    heard = {str(ln.get("speaker")) for ln in lines if isinstance(ln, dict) and ln.get("speaker")}
-    said_n = sum(1 for ln in lines if isinstance(ln, dict)
-                 and str(ln.get("kind", "speech")) in shapes.DIALOGUE_STYLES)
-    # The flat 50-75 from comic_rules.txt §4 is a ceiling for a full-size panel, not an allowance for
-    # every panel: what a panel can carry goes with the room it prints in.
-    budget = min(shapes.WORDS_PANEL[1], shapes.WORDS_PANEL[1] * in2 / REF_PANEL_IN2)
-    nums = {"dialogue_need": round(need, 3), "words": words, "word_budget": round(budget),
-            "speakers": len(heard)}
-    rejects, overs, notes = [], [], []
-    if words > budget:
-        overs.append(f"{who}carries {words} words in a {dims} panel, which holds about {round(budget)} "
-                     "(comic_rules.txt §4's 50-75 is what a full-size panel holds, and a smaller one "
-                     "holds proportionally less)")
-    elif words > shapes.WORDS_PANEL[0]:
-        notes.append(f"{who}carries {words} words")
-    if longest > shapes.WORDS_BUBBLE[1]:
-        notes.append(f"{who}has a {longest}-word bubble, above the 25-35 the rules allow: split it into "
-                     "linked bubbles, one idea each")
-    # What a panel is good FOR comes from how much paper it is. A two-person exchange wants a landscape
-    # quarter-page: two heads that both read, and two bubbles that can sit in the right order. A panel
-    # half that size is a reaction, an insert, one line, or a sound effect.
-    if len(heard) >= 2 and said_n >= 3 and in2 < SMALL_PANEL_IN2:
-        rejects.append(f"{who}has {len(heard)} speakers and {said_n} bubbles in a {dims} panel. There is "
-                       f"no arrangement of {said_n} bubbles in {round(in2)} in² that reads in order: span"
-                       " it across another column, or give each speaker their own panel")
-    elif len(heard) >= 2 and in2 < TWO_PERSON_IN2:
-        notes.append(f"{who}is a two-person exchange in a {dims} panel, where an exchange wants about "
-                     f"{TWO_PERSON_IN2:.0f} in² for both bubbles to read in order")
-    elif said_n >= 3 and in2 < SMALL_PANEL_IN2:
-        notes.append(f"{who}has {said_n} bubbles in a {dims} panel, which is a size for one line, a "
-                     "reaction, an insert or a sound effect")
-    if need > shapes.PANEL_LETTERING_FRAC:
-        overs.append(f"{who}has words that want {round(need * 100)}% of the panel")
-    elif need > shapes.LETTERING_WARN_FRAC:
-        notes.append(f"{who}has words that want {round(need * 100)}% of the panel")
-    return nums, rejects, overs, notes
-
 
 @tool
 def plan_comic_page(
@@ -212,8 +135,9 @@ def plan_comic_page(
     Each panel comes out with the numbers that make it: `pdf_rect` where it lands on the sheet,
     `print_in` how big it prints, `frame_px`/`recommended_px` how big to draw it (its printed inches at
     PRINT_PPI, so the art is sharp where it is big and no more expensive than it needs to be where it
-    is small), `fallback_px` the square version to fall back on, and `word_budget` how many words that
-    much paper can actually hold.
+    is small), and `fallback_px` the square version to fall back on. The panel is drawn WITH its
+    lettering in the picture, so nothing here measures words against the paper: a panel's `lines` are the
+    dialogue the art has to carry, not copy to be set into a box afterwards.
 
     Args:
         page_num: Page number; 0 = cover.
@@ -336,21 +260,21 @@ def plan_comic_page(
             pacing_errors.append(
                 f"Panel {pid} is 'climax_splash' but only occupies 1 grid cell. Span at least 2 cells for visual weight."
             )
-        # What a panel can hold is decided by its paper, not by the label on it: the same three bubbles
-        # that are comfortable in a quarter-page are unreadable in half one. Measured here because this
+        # What a panel is good FOR is decided by its paper, not by the label on it: the same exchange
+        # that is comfortable in a quarter-page is unreadable in half one. Measured here because this
         # is the last moment the grid can still be changed.
         if "heavy" in dload:
             in2 = box_w * box_h / 5184.0
             dims = f"{box_w / 72:.1f}x{box_h / 72:.1f} in ({round(in2)} in²)"
             if in2 < SMALL_PANEL_IN2:
                 pacing_errors.append(
-                    f"Panel {pid} carries heavy dialogue (2-3 bubbles) in a {dims} panel. There is no "
-                    "arrangement of three bubbles in that much paper that reads top to bottom: span the "
-                    "panel across another cell, or split the exchange into two panels.")
+                    f"Panel {pid} carries heavy dialogue (2-3 spoken lines) in a {dims} panel, which is"
+                    " a size for one line, a reaction or an insert: span the panel across another cell,"
+                    " or split the exchange into two panels.")
             elif in2 < TWO_PERSON_IN2:
                 advisories.append((pid, f"heavy dialogue in a {dims} panel, where two people talking "
-                                        f"wants about {TWO_PERSON_IN2:.0f} in² for the bubbles to read "
-                                        "in order"))
+                                        f"wants about {TWO_PERSON_IN2:.0f} in² for both speakers to read"
+                                        " in order"))
 
         # Every panel is drawn bigger than its frame and trimmed down to it. That is the whole trick
         # behind never losing a face to a crop: the cut only ever eats the outer bleed band, and the
@@ -364,9 +288,9 @@ def plan_comic_page(
         draw_w, draw_h = _canvas(box_w, box_h, int(max(frame_w, frame_h) * BLEED))
         # A thin panel drawn at its own ratio IS a thin picture, and a diffusion model composes a 4:1
         # letterbox by filling it edge to edge - which is how heads end up against the frame border
-        # with no air for a caption and no slack to slide the frame into. So every panel carries a
+        # with no air around them and no slack to slide the frame into. So every panel carries a
         # square target too: the same scene with room on every side, to fall back on when the first
-        # take has no lettering room. The frame is then a band cut out of the square, and where that
+        # take has no room in it. The frame is then a band cut out of the square, and where that
         # band sits is `frame_win_pct` - a number, not a re-draw.
         square = min(int(-(-max(frame_w, frame_h) * BLEED // 16) * 16), MAX_PX)
 
@@ -382,13 +306,11 @@ def plan_comic_page(
             "fallback_px": [square, square],
             "raw_image": f"pages/page_{page_num:02d}_panel_{pid:02d}_raw.jpg",
             "final_image": f"pages/page_{page_num:02d}_panel_{pid:02d}_final.jpg",
-            "grid_image": f"pages/page_{page_num:02d}_panel_{pid:02d}_grid.png",
             "cast": [],
             "face_boxes": [],
             "qc_flags": [],
             "baked_text": "",
             "lines": [],
-            "elements": [],
         }
 
         # Draw panel box and narrative pacing labels onto wireframe
@@ -434,7 +356,6 @@ def plan_comic_page(
     pages = manifest.setdefault("pages", {})
     prev = pages.get(str(page_num), {})
     prev_panels = prev.get("panels", {})
-    dropped = sum(len(p.get("elements", [])) for p in prev_panels.values())
     for pid, panel in panels_out.items():
         # `lines` authored right there in the plan, because a plan is the last moment the words are free
         # to change. A re-plan that does not repeat them keeps whatever the page already had.
@@ -450,24 +371,17 @@ def plan_comic_page(
             listed = [c.strip() for c in listed.split(",") if c.strip()]
         speaking = [l.get("speaker") for l in panel["lines"] if isinstance(l, dict) and l.get("speaker")]
         panel["cast"] = list(dict.fromkeys([c for c in listed if c] + [s for s in speaking if s]))
-        # Requests about the drawing survive re-planning: an open redraw (the lettering does not fit
-        # the composition), a split (the panel is holding two beats) or qc_flags (a bad arm) are not
+        # Requests about the drawing survive re-planning: an open redraw (the composition is in the
+        # way), a split (the panel is holding two beats) or qc_flags (a bad arm) are not
         # the layout's to forget just because the grid changed.
         for key in ("redraw", "split", "qc_flags", "baked_text"):
             if key in prev_panels.get(pid, {}):
                 panel[key] = prev_panels[pid][key]
 
-    # How much of each panel its dialogue would eat, measured before anyone draws a line of it. Over half
-    # the panel is words it is two beats wearing one frame; discovering that after the art costs a redraw,
-    # so say it here where it costs a sentence.
-    over, room = [], []
-    for pid, panel in panels_out.items():
-        nums, rejects, overs, notes = panel_word_report(panel["pdf_rect"], panel["lines"], pid)
-        panel.update(nums)
-        pacing_errors.extend(rejects)
-        over.extend(overs)
-        room.extend(notes)
-    if pacing_errors:  # only measurable once the words were counted: size against who is talking
+    # How much paper each panel's dialogue wants is no longer measured here: the panel is drawn with its
+    # lettering already in it, so the words are a property of the picture, not of a box placed over it.
+    # What is still checked is the grid itself - who is talking against how much paper they were given.
+    if pacing_errors:  # size against who is talking
         return "Layout Rejected — Fix Pacing Issues:\n- " + "\n- ".join(pacing_errors)
 
     # The two rules about rhythm belong to the issue, not to a page, so they are read off the pages
@@ -518,8 +432,8 @@ def plan_comic_page(
               " the middle 80% and put nothing important near an edge. Those sizes are the panel's"
               f" printed inches at {PRINT_PPI:.0f} ppi, so a panel that fills the page is drawn far"
               " bigger than a third-page one - never substitute one panel's numbers for another's."
-              " If a panel comes back with its heads against the top border, or the lettering notes say"
-              " the panel has no room for words, re-render it at its fallback_px: a square drawing of"
+              " If a panel comes back with its heads against the top border, or the drawn-in words have"
+              " no room to breathe, re-render it at its fallback_px: a square drawing of"
               " the same scene, from which the frame is a band cut wherever the composition left air."
               " Where that band sits is the panel's frame_win_pct - slide it before asking for another"
               " take.")]
@@ -527,22 +441,6 @@ def plan_comic_page(
     # `cast` is a decision rather than a gap - a hand on a wheel, an empty corridor, an altar and a
     # sound are all panels, and a book needs several of them. The one real mismatch, a line whose
     # speaker never made the list, is written later through `edit_manifest`, which says so itself.
-    if dropped:
-        says.append(f" Re-planning dropped {dropped} lettering element(s) that were on the old panels.")
-    if over:
-        says.append(f" Over-dialogued: {'; '.join(over)}. More than half the room it has for words, or"
-                    " more words than its printed size can hold (comic_rules.txt §4's 50-75 is the most"
-                    " a full-size panel should carry, and a smaller panel holds proportionally less)."
-                    " This is two beats wearing one frame: cut lines, or plan one more panel and give"
-                    " each bubble its own image.")
-    if room:
-        says.append(f" Wrong shape for the words: {'; '.join(room)}. A panel's size decides what it can"
-                    f" hold: two people talking want at least ~{TWO_PERSON_IN2:.0f} in² of paper (a"
-                    f" full-width strip or a third of the page) so both bubbles read in order, and a"
-                    f" panel under ~{SMALL_PANEL_IN2:.0f} in² is one line, a reaction, an insert or a"
-                    " sound effect; a bubble over 35 words wants splitting into linked bubbles, one idea"
-                    " each. Span the panel across a cell, or cut the page into more panels - do not"
-                    " shrink the type to make it fit.")
     says.append(discoveries_for("page_layout", plan_tokens(grid_matrix, panels_out, full_bleed)))
     if worth:
         says.append(f" Worth knowing: {'; '.join(worth)}. Nothing here stops the page - it is what the"

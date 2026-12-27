@@ -1,10 +1,10 @@
-"""Composes ONE panel - artwork, dialogue, narrator boxes, sound effects - into its own PDF.
+"""Composes ONE panel - the artwork, with its lettering already drawn in it - into its own PDF.
 
-The unit of work is a panel, not a sheet. This renders one panel, so its notes, its preview and its
-verdicts are about that panel alone; `render_comic_page` then only places the finished panels. Each
-panel PDF is bigger than the space it will occupy on the page: it carries the whole drawing, and the
-frame is its page box, so bubbles are trimmed by the frame for free and the art can be slid or zoomed
-inside the frame by editing numbers rather than re-drawing.
+The unit of work is a panel, not a sheet. This renders one panel, so its notes and its preview are
+about that panel alone; `render_comic_page` then only places the finished panels. Each panel PDF is
+bigger than the space it will occupy on the page: it carries the whole drawing, and the frame is its
+page box, so the frame is what clips the art and the art can be slid or zoomed inside the frame by
+editing numbers rather than re-drawing.
 """
 import os
 
@@ -13,8 +13,7 @@ from smolagents import tool
 
 from .discoveries import discoveries_for, panel_tokens
 from .manifest_edit import _load, _save
-from .render_comic_page import (_bold_sibling, _draw_panel_art, _silent, compose_lettering, HOUSE_FONT,
-                                lettering_limit_for, panel_geometry, panel_pdf_path, panel_stamp)
+from .render_comic_page import _draw_panel_art, panel_geometry, panel_pdf_path, panel_stamp
 
 MAX_PREVIEW_PX = 2400  # one PNG pixel per art pixel, unless that would be absurd
 
@@ -24,36 +23,33 @@ def render_comic_panel(
     page_num: int = 1,
     panel_num: int = 1,
     manifest_path: str = "comic_manifest.json",
-    font_path: str = HOUSE_FONT,
     show_bleed: bool = False,
 ) -> str:
     """
-    Works ONE panel to completion: places its artwork and draws all of its lettering - speech,
-    thought, whisper, shout, narrator boxes and sound effects - into `pages/page_XX_panel_YY.pdf`
-    plus a full-resolution preview PNG. Nothing on the page is rendered, and nothing about the other
-    panels is reported.
+    Works ONE panel to completion: places its artwork into `pages/page_XX_panel_YY.pdf` plus a
+    full-resolution preview PNG. Nothing on the page is rendered, and nothing about the other panels
+    is reported.
+
+    The panel arrives with its lettering already drawn in the art - dialogue, thought clouds, narrator
+    boxes and sound effects are part of the picture - so this tool places the drawing and nothing else.
+    No text is set here, and a panel's `elements` are not read.
 
     The panel PDF is its own little paste-up: MediaBox = the whole drawing at its own pixel scale,
-    CropBox = the frame, and the lettering nested into the frame as vectors. So the frame IS the clip
-    (a bubble may hang over the edge exactly like real lettering, and only its words are held
-    inside), the panel is always larger than the space it fills on the page, and the page render
-    scales it down at the end. Where a panel lands and how big it prints is `pdf_rect`; what part of
-    the drawing shows in the frame is `frame_win_pct` (or `frame_zoom`), and editing those moves the
-    art under the lettering without touching either.
+    CropBox = the frame. So the frame IS the clip, the panel is always larger than the space it fills
+    on the page, and the page render scales it down at the end. Where a panel lands and how big it
+    prints is `pdf_rect`; what part of the drawing shows in the frame is `frame_win_pct` (or
+    `frame_zoom`), and editing those slides or zooms the drawing without re-drawing it.
 
-    Everything you would judge is written back into the panel's manifest entry: each element's
-    `placed_pct`, the panel's `lettering_frac` / `dialogue_need`, its `panel_pdf` and `panel_stamp`
-    (which the page render uses to tell that the panel was edited afterwards), and the geometry
-    (`work_px`, `frame_win_pct`, `bleed_pct`). The verdicts are the way to fix what looks wrong:
-    `split` means the words are worth another panel, `redraw` means the drawing is in the way - both
-    say what to change. Nothing is fixed by editing code.
+    Everything you would judge is written back into the panel's manifest entry: its `panel_pdf` and
+    `panel_stamp` (which the page render uses to tell that the panel was edited afterwards), and the
+    geometry (`work_px`, `frame_win_pct`, `bleed_pct`). A drawing problem is a `qc_flags` entry for the
+    illustrator or a `redraw` request; nothing is fixed by editing code.
 
     Args:
         page_num: Page number the panel belongs to (0 = cover).
         panel_num: Which panel of the page to render. ONE panel at a time - finish it before moving on.
-        manifest_path: Path to comic_manifest.json.
-        font_path: Path to TTF comic font (falls back to Helvetica if missing).
         show_bleed: Preview the whole drawing with the frame ruled in red, to decide how to slide it.
+        manifest_path: Path to comic_manifest.json.
     """
     if not os.path.exists(manifest_path):
         return f"Error: {manifest_path} not found."
@@ -78,26 +74,14 @@ def render_comic_panel(
                 f"{final.width:.0f}x{final.height:.0f} ({final.width / final.height:.2f}:1). Make one "
                 "match the other or the panel is stretched when it is placed.")
 
-    use_custom_font = os.path.exists(font_path)
-    font_name = "comic" if use_custom_font else "helv"
-    active_font_path = font_path if use_custom_font else None
-    display = _bold_sibling(active_font_path)
     notes: list[str] = []
 
-    letter = fitz.open()
     doc = fitz.open()
     try:
-        # 1. The lettering, in final points, so the type on the page is exactly the size it prints at.
-        lpage = letter.new_page(width=final.width, height=final.height)
-        notes.extend(compose_lettering(lpage, pinfo, final.width, final.height, font_name,
-                                       active_font_path, display,
-                                       lettering_limit_for(page_data, manifest), geo))
-
-        # 2. The paste-up: the drawing at its own scale, the frame as the page box, lettering nested
-        #    into the frame so it rides along with the art when the page render scales it down.
+        # The paste-up: the drawing at its own scale, the frame as the page box, so placing this page
+        # on the sheet places the frame and clips everything outside it.
         page = doc.new_page(width=canvas.width, height=canvas.height)
         notes.extend(_draw_panel_art(page, pinfo, canvas, panel_num, window=crop))
-        page.show_pdf_page(crop, letter, 0)
 
         bleed = 1.0 - (crop.width * crop.height) / float(canvas.width * canvas.height)
         bleed = max(bleed, 0.0)
@@ -150,35 +134,28 @@ def render_comic_panel(
         page.set_cropbox(crop)  # placing this page places the frame, and clips to it
         doc.save(pdf)
     finally:
-        letter.close()
         doc.close()
 
     _save(manifest_path, manifest)
     scale = final.width / crop.width
     verdicts = {k: pinfo[k] for k in ("split", "redraw") if pinfo.get(k)}
-    silent = _silent(pinfo)
-    clean = not verdicts and not silent
     status = (f"Rendered {pdf} and {preview}. Frame {crop.width:.0f}x{crop.height:.0f} of a "
               f"{canvas.width:.0f}x{canvas.height:.0f} drawing ({pinfo['bleed_pct']}% bleed), printed at "
-              f"{final.width:.0f}x{final.height:.0f} pt (x{scale:.2f}). Lettering covers "
-              f"{round(pinfo.get('lettering_frac', 0) * 100)}% of the panel."
-              + (f" NOT LETTERED. {silent.strip()} Turn this panel's `lines` into `elements` and render "
-                 f"it again - a panel is not finished until its words are on it." if silent else
-                 (" Verdicts: " + "; ".join(f"{k}: {v.get('reason')}" for k, v in verdicts.items())
-                  if verdicts else
-                  " No verdicts - this panel is lettered clean, so it is finished. Nothing below asks "
-                  "for a change: do not re-render to chase a note, go to the next panel.")))
+              f"{final.width:.0f}x{final.height:.0f} pt (x{scale:.2f})."
+              + (" Verdicts: " + "; ".join(f"{k}: {v.get('reason')}" for k, v in verdicts.items())
+                 if verdicts else
+                 " Nothing asks for a change: go to the next panel."))
     if notes:
-        # Two kinds of sentence come out of the lettering and an agent cannot tell them apart unless the
+        # Two kinds of sentence come out of the placement and an agent cannot tell them apart unless the
         # tool says which is which. When the panel failed, these are things to fix while re-rendering
-        # anyway. When it passed, they are how the solver got there - true, worth a look some other day,
-        # and never a reason to render the panel again. The failure this prevents is an agent spending
+        # anyway. When it passed, they are how the placement got there - true, worth a look some other
+        # day, and never a reason to render the panel again. The failure this prevents is an agent spending
         # twenty renders trying to silence a sentence that was never asking to be.
-        status += (" NOTES, fix these while you re-render: " if not clean else
+        status += (" NOTES, fix these while you re-render: " if verdicts else
                    " NOTES, no action needed (worth a look only if you re-render for another reason): ")
         status += " | ".join(f"Panel {panel_num}: {n}" for n in notes)
     # Whatever the pipeline already knows about a panel like this one, printed where it will be read.
-    status += discoveries_for("letterer", panel_tokens(pinfo))
+    status += discoveries_for("illustrator", panel_tokens(pinfo))
     return status
 
 

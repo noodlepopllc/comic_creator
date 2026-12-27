@@ -58,7 +58,7 @@ def _panel_lines(manifest: dict, panel_id, panel: dict) -> str:
         cast = [c.strip() for c in cast.split(",") if c.strip()]
     cast = [who.get(str(c).lower(), str(c)) for c in cast]
     art = "art" if art_done(panel) else "no art"
-    words = "lettered" if panel.get("elements") else ("words" if _said(panel) else "wordless")
+    words = "words" if _said(panel) else "wordless"
     head = f"  {panel_id}: [{' + '.join(cast) if cast else 'nobody'}, {art}, {words}]"
     story = " ".join(str(panel.get("story_beat") or "").split())
     last = _said(panel)
@@ -74,7 +74,7 @@ def art_done(panel: dict) -> bool:
     """Whether this panel's drawing exists as a file.
 
     A panel PDF counts because only artwork can have produced it: a run that was interrupted after
-    lettering still has its art, and a brief that called that panel empty would send the next
+    assembling still has its art, and a brief that called that panel empty would send the next
     conversation to draw it a second time.
     """
     return (_exists(str(panel.get("final_image") or ""))
@@ -94,13 +94,12 @@ def page_status(manifest: dict, page_num) -> str:
     n = len(panels)
     order = sorted(panels, key=lambda k: int(k))
     art = sum(1 for k in order if art_done(panels[k]))
-    lettered = sum(1 for k in order if panels[k].get("elements"))
     pdf = _exists(f"pages/page_{int(page_num):02d}.pdf")
     debt = [f"{k}: {' '.join(sorted({str(f).split(' - ')[0][:24] for f in (panels[k].get('qc_flags') or [])}))}"
             for k in order if panels[k].get("qc_flags")]
     debt += [f"{k}: redraw" for k in order if panels[k].get("redraw")]
     debt += [f"{k}: split" for k in order if panels[k].get("split")]
-    return (f"page {page_num}: {n} panels, art {art}/{n}, lettered {lettered}/{n}, "
+    return (f"page {page_num}: {n} panels, art {art}/{n}, "
             f"{'page.pdf' if pdf else 'page not assembled'}"
             + (", DEBTS " + "; ".join(debt) if debt else ""))
 
@@ -149,8 +148,8 @@ def parse_pages(arg: str) -> list:
 def page_complete(manifest: dict, page_num) -> bool:
     """Everything this page can hold is already on disk.
 
-    A panel counts as lettered when it has vector elements or was never going to be lettered at all - a
-    wordless beat has nothing waiting for bubbles. This is what lets a restarted run resume instead of
+    A panel counts as finished when its art is on disk - the picture carries its own lettering now, so
+    there is no separate lettering pass to wait for. This is what lets a restarted run resume instead of
     doing finished work over again: with no page named on the command line, finished pages are skipped.
 
     A panel carrying a qc_flag, or a redraw/split marker, is never finished: something on it is known to
@@ -159,7 +158,7 @@ def page_complete(manifest: dict, page_num) -> bool:
     panels = _panels(manifest, page_num)
     if not panels:
         return False
-    return (all(art_done(p) and (p.get("elements") or not p.get("lines")) for p in panels.values())
+    return (all(art_done(p) for p in panels.values())
             and not any(p.get("qc_flags") or p.get("redraw") or p.get("split") for p in panels.values())
             and _exists(f"pages/page_{int(page_num):02d}.pdf"))
 

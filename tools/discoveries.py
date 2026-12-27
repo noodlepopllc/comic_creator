@@ -211,21 +211,18 @@ def plan_tokens(grid: list, panels: dict, full_bleed: bool) -> list:
 def lessons_for_path(path: str) -> str:
     """What the pipeline knows about the kind of picture being looked at, whichever tool is looking.
 
-    `inspect_image` is shared by three roles, so the path decides whose lessons matter: a reference
-    sheet or a panel drawing is drawing work, a bubble grid or a page preview is lettering, and a
-    wireframe is layout. Without this, an agent would have to remember to ask what its predecessors
-    learned, and agents in the middle of a hard panel do not remember to ask.
+    `inspect_image` is shared by two roles, so the path decides whose lessons matter: a reference
+    sheet or a panel drawing is drawing work, a page preview is assembly, and a wireframe is layout.
+    Without this, an agent would have to remember to ask what its predecessors learned, and agents in the
+    middle of a hard panel do not remember to ask.
     """
     p = str(path).replace("\\", "/").lower()
     if "/refs/" in p or p.startswith("refs/"):
         return discoveries_for("illustrator", ["character_sheet", "reference", "model"])
     if "wireframe" in p:
         return discoveries_for("page_layout", ["wireframe", "grid", "pacing"])
-    if "_grid" in p:
-        # Reading a ruler is the letterer choosing where a balloon goes, so placement lessons belong here.
-        return discoveries_for("letterer", ["grid", "coordinates", "placement", "bubble", "tail"])
     if "_preview" in p or p.endswith(".pdf"):
-        return discoveries_for("letterer", ["page", "preview", "assembly"])
+        return discoveries_for("director", ["page", "preview", "assembly"])
     if "/pages/" in p or p.startswith("pages/"):
         return discoveries_for("illustrator", ["panel", "raw" if "_raw" in p else "final", "anatomy"])
     return ""

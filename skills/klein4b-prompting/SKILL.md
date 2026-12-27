@@ -18,14 +18,15 @@ description: Generate and edit consistent comic character reference sheets and m
 - **Render every panel at its own `recommended_px`.** It is in the manifest (`show_manifest("pages.1.panels.2")`) and it is deliberately *bigger* than `frame_px`, which is the size the panel occupies on the page. Draw larger than the frame on purpose: the frame is trimmed out of the drawing, so the edges are meant to be sacrificed and the middle is meant to survive. Use the numbers exactly - they are a multiple of 16 that keeps the panel's own aspect ratio, so "rounding" 1232x368 to 1152x640 turns a 3.3:1 strip into a 1.8:1 one and costs you half the drawing.
 - Draw at any other ratio and the trim has to eat real content. `render_comic_page` never stretches, keeps the top of a drawing and gives up its bottom (heads are at the top, feet are not), and reports `art is 1024x512 but this panel is 0.62:1, so 69% of it was cut off the bottom - redraw at [1152, 896] px`. Treat that note as a failed panel: redraw at `recommended_px`. If the two numbers describe opposite orientations (`that is the orientation, not a size problem`), you swapped width and height.
 - Base output path only: always pass `output` without a file extension (`"refs/char_01"`, `"pages/page_01_panel_01_raw"`). Both tools append `.jpg` automatically.
-- Full-bleed and no baked-in text: end every prompt with `"full bleed edge to edge artwork, no white border, no comic frame, no text, no speech bubbles, no words, no letters, no watermark"`. Say **empty** balloons too - a model asked for a comic panel will hand you a blank one to fill in, and an empty balloon is invisible to the lettering, which places its own bubbles straight on top of it.
+- Full-bleed: end every prompt with `"full bleed edge to edge artwork, no white border, no comic frame, no watermark"`.
+- The lettering is part of the picture. A panel's `lines` are drawn into the art as speech balloons, thought clouds, narrator boxes and sound effects, in clean legible lettering, with clear paper around them. Only a panel planned with `dialogue_load: "none"` and no `lines` asks for no lettering - say **no lettering, no balloons, no caption boxes** on that one, and mean it: a balloon drawn into a wordless panel has no words to fix it.
 - When the setting itself is written with writing in it - runes on a dungeon wall, a carved altar, temple inscriptions - say so in the prompt as **abstract symbols, not letter-like glyphs**: `"the wall markings are abstract angular glyphs, not letters or an alphabet, and nothing in the picture spells a word"`. Name the runes as runes and the model carves two columns of believable type down both sides of the frame, which is the one thing that costs an edit pass on every panel of that location.
 
 ## 3. Stage 1: Character Reference Sheets (`refs/<char_id>.jpg`)
 
 - Generate at `width=768, height=768` (or `640x896` for full-body sheets).
 - Prompt template:
-  `"[style_bible], character turnaround reference sheet of [detailed age, face, hair, signature outfit, colors], front view and three-quarter view standing side by side on a plain neutral light grey background, full body, clean sharp details, full bleed edge to edge artwork, no white border, no comic frame, no text, no speech bubbles, no words, no letters, no watermark"`
+  `"[style_bible], character turnaround reference sheet of [detailed age, face, hair, signature outfit, colors], front view and three-quarter view standing side by side on a plain neutral light grey background, full body, clean sharp details, full bleed edge to edge artwork, no white border, no comic frame, no lettering, no watermark"`
 - Call `inspect_image("refs/<char_id>.jpg", ...)` to verify clear facial features and outfit consistency before using it in panels.
 
 ## 4. Stage 3: Multi-Reference Panel Generation & Seed-and-Edit Chaining
@@ -39,7 +40,7 @@ description: Generate and edit consistent comic character reference sheets and m
 ### Draw for the Trim, Then Record the Faces
 
 - The frame is cut out of the middle of what you render. Keep every face, hand and story-critical prop inside the middle 80% of the canvas and let the outer band be plain, continuable background - that band is the bleed the trim removes. Nothing important may sit within 8% of an edge.
-- Keep the top ~15% quiet (sky, ceiling, wall, haze): that is where narration boxes and speech tails land, and it is the same rule the cover follows.
+- Keep the top ~15% quiet (sky, ceiling, wall, haze): that is where the narrator boxes and the balloons go, and it is the same rule the cover follows.
 - Say only what fits the band. A panel is a window cut out of what you render, and a thin panel (anything wider than about 2:1) has room for **heads and shoulders and nothing else**. If the prompt names denim cutoffs, a hemline, a held instrument, the model paints them and the heads get pushed to the border - the garment and the lettering room are competing for the same pixels, and the garment always wins. Costumes and props live in the character sheets and in the panels that are tall enough to show them.
 - After promoting a panel, say where the faces are, in 0-100% of the panel, one entry per face:
 
@@ -47,13 +48,14 @@ description: Generate and edit consistent comic character reference sheets and m
 edit_manifest("pages.1.panels.2.face_boxes.-", "34, 8, 62, 42")
 ```
 
-  Lettering keeps every face those rectangles mark **readable**: it will not bury a face under a bubble, caption or sound effect, though a rim grazing the edge of the box is normal and a tail is never counted because it ends at its speaker. A head turned away from the reader is not a face - put `, back` on the end of its entry (`"48, 12, 74, 40, back"`) and the lettering stops treating the back of a head as something to protect, which is how an over-the-shoulder shot gets lettered. A panel with no `face_boxes` is a panel where lettering has to guess, so a face gets hidden somewhere down the page.
+  These rectangles are where the lettering must not go: you are drawing the balloons, caption boxes and sound effects, so keep them on the clear paper the boxes leave you, not across a face. A head turned away from the reader is not a face - put `, back` on the end of its entry (`"48, 12, 74, 40, back"`) - and treating the back of a head as a face is how an over-the-shoulder shot ends up with nowhere to put its words. A panel with no `face_boxes` is a panel whose geography nobody recorded, so the next take and the page's briefing both have to guess.
 
 ### Scene and Background Continuity
 
 - For panels 2 through N in the same location, pass the previous approved panel first in the comma-separated string alongside the character sheets: `images="pages/page_01_panel_01_final.jpg, refs/char_01.jpg"`.
 - Prompt pattern:
-  `"[style_bible], keeping the exact room interior, lighting, and character outfits from the first reference image, show a [new camera shot and angle] where [character action and expression], open upper background headroom for dialogue, full bleed edge to edge artwork, no white border, no comic frame, no text, no speech bubbles, no words, no letters, no watermark"`.
+  `"[style_bible], keeping the exact room interior, lighting, and character outfits from the first reference image, show a [new camera shot and angle] where [character action and expression]; letter the panel as you draw it: [the panel's `lines`, each in its own balloon, with clean legible lettering], clear paper behind every balloon, full bleed edge to edge artwork, no white border, no comic frame, no watermark"`.
+  Quote the panel's `lines` **verbatim** in the prompt - a paraphrase in the art is a line nobody wrote, and drawn-in words cannot be re-set afterwards. Keep them away from the faces recorded in the panel's `face_boxes`.
 
 ### How Many People Are In It (the count that catches a duplicate)
 
@@ -78,7 +80,7 @@ inspect_image("pages/page_01_panel_04_raw.jpg",
 ```
 
 - **Record every head you can see** as `face_boxes` (`, back` for a head turned away). That list is both
-  how lettering protects faces and how the tools count bodies, so an unrecorded head reads as an empty
+  where the lettering must not go and how the tools count bodies, so an unrecorded head reads as an empty
   panel: `copy_workspace_file` refuses to promote a panel whose recorded heads and `cast` disagree, and
   names the fix.
 - If the extra bodies really are not cast members - guards at a door, a corpse on the steps, a crowd in a
@@ -96,22 +98,23 @@ inspect_image("pages/page_01_panel_03_raw.jpg",
   "You are the art director deciding whether this comic panel goes to print. Name only mistakes a reader "
   "would notice at a glance at print size: an extra or missing arm or leg, a limb attached to nothing or "
   "growing out of the wrong body, two heads on one body, a face doubled or smeared, a character who is "
-  "not the one described. The one background thing you MUST report: any speech balloon, thought balloon, "
-  "caption box, or readable word or scrawl of gibberish drawn into the picture, and where it is. Do NOT "
+  "not the one described. The one background thing you MUST report: any speech balloon, thought cloud, "
+  "narrator box or sound effect whose lettering is gibberish, misspelled, unreadable or empty, and where it is; "
+  "and any word in the picture that is not one the panel was given. Do NOT "
   "report marks that belong to the world instead of the comic - runes, carvings, a mural, a sign, a "
   "crest - and do NOT report how many fingers a hand has, hands that are merely small, far away or "
   "partly hidden, cloth, hair or other background details. If you would print it, answer 'clean'.")
 ```
 
 - Write the verdict into the panel so it outlives the conversation: `edit_manifest("pages.1.panels.3.qc_flags", "[]")` when clean, or **one** entry for the single most visible problem: `edit_manifest("pages.1.panels.3.qc_flags.-", "extra arm on the right figure")`. Two entries only when there are two gross structural errors; a panel with three flags usually means the check was asked the wrong question.
-- One flag buys **one** edit pass, aimed at exactly that anatomy (`"the woman has exactly two arms; remove the extra limb and keep the pose, faces, lighting and background identical"`). If the flag survives that pass, accept the panel, leave the flag in the data, and letter it: a hand that looks odd in a corner is a worse problem than a page that never got finished.
-- A flag never blocks lettering. Promote the panel, letter it, and come back to the art only if the page is otherwise done - `qc_flags` are a list of debts, not a gate.
+- One flag buys **one** edit pass, aimed at exactly that anatomy (`"the woman has exactly two arms; remove the extra limb and keep the pose, faces, lighting and background identical"`). If the flag survives that pass, accept the panel, leave the flag in the data, and assemble the page with it: a hand that looks odd in a corner is a worse problem than a page that never got finished.
+- A flag never blocks assembly. Promote the panel, build the page, and come back to the art only if the page is otherwise done - `qc_flags` are a list of debts, not a gate.
 - A redraw at `recommended_px` is for a panel missing a limb, growing a second one, or carrying the wrong character - and for nothing a smaller edit could reach. Never a third edit pass, and never for fingers.
 - `render_comic_page` repeats your `qc_flags` on every render of that page and `merge_comic_pdf` lists them again at the end of the issue, so a debt follows the panel into the book instead of vanishing with your context.
 
-### Lettering Drawn Into the Art (the one thing that blocks promotion)
+### The Lettering Is the Art (and `baked_text` is what you checked)
 
-A model asked for a comic panel will sometimes hand you one it has lettered itself: a balloon with gibberish in it, or an empty one waiting to be filled. Nothing downstream can catch this. A drawn-in balloon looks like free air to the lettering solver, whose own bubbles then land on top of it, and the page ships with two balloons and four lines of text where a reader should have seen two.
+The panel's words are drawn by the model, so the picture is the only place lettering exists and nothing downstream can fix it: there is no re-setting the type, no re-placing a balloon, no second layer to put on top. What you write into `baked_text` is what the page will say.
 
 - Ask the print question above and record the answer on the panel:
 
@@ -120,20 +123,20 @@ edit_manifest("pages.1.panels.3.baked_text", "clean")
 edit_manifest("pages.1.panels.3.baked_text", "empty balloon at the left, gibberish balloon at the right")
 ```
 
-- `copy_workspace_file` refuses to promote a panel with no answer, so the question cannot be skipped by an agent that simply forgot to look. Unlike a bad arm, drawn-in lettering is never a debt you can letter around: the answer has to be `clean` before the panel is called final.
-- One edit pass fixes it, and it is the cheapest edit in the pipeline: `"remove all text, letters and speech balloon shapes, keep the figures, poses, lighting and background identical"`. Then ask again and record `clean`.
+- `copy_workspace_file` refuses to promote a panel with no answer, so the question cannot be skipped by an agent that simply forgot to look. A panel that was given dialogue answers with what it drew (`"two speech balloons, one caption box"`); a panel that was given none answers `clean`, and a wordless panel that arrived with a balloon in it is a redraw, not a lettering job.
+- Gibberish, a misspelling, an empty balloon and a balloon over a face are all drawing problems and take **one** `edit_image` pass at the panel's own `recommended_px`: name the balloon, quote the line it should carry, and ask for the figures, poses, lighting and background to stay identical. Then ask again and record what it says now.
 - **Set dressing is not lettering.** Runes carved on a dungeon wall, a mural, a shop sign, a stamped crest belong to the world the story is in, not to the comic's typography - answer `clean` for them and promote. Do not spend an edit pass painting over furniture: the gate lets a `baked_text` answer that names only setting marks straight through, because a run that erases runes panel after panel finishes no page at all. If the location genuinely reads better with abstract symbols, fix it in the prompt (§2), not in the art.
 
 ### Second Take (a panel's `redraw` is addressed to you)
 
-When lettering cannot fit the drawing, the panel carries a `redraw` instead of a complaint: `quiet_zones_pct` are the patches of frame the words need, and `ask` says what to change. The picture is fine - it is composed in the wrong place.
+When a panel's lettering cannot be read off the drawing - balloons over faces, type lost in detail, words crammed into a corner - the panel carries a `redraw` instead of a complaint, and `ask` says what to change. The scene is usually fine; it is staged where the words cannot live.
 
-- Move the window before you move the picture. The panel was drawn bigger than its frame, so a different `frame_win_pct` is a different composition at zero cost: the note tells you how many pixels of canvas sit outside the frame, and sliding it is the fix the solver tried and could not do itself. Only when that slack is used up do you ask for another take.
+- Move the window before you move the picture. The panel was drawn bigger than its frame, so a different `frame_win_pct` is a different composition at zero cost: the render note tells you how many pixels of canvas sit outside the frame. Only when that slack is used up do you ask for another take.
 - On a thin panel, the right second take is the **square**: render the scene at the panel's `fallback_px` (equal sides, so the model composes a person instead of a letterbox) and then cut the frame band out of it with `frame_win_pct`. The band's height is the panel's aspect, so the frame ends up exactly the planned size - the drawing just has air around it now, and the air is where the words live.
 - Otherwise same shot, different staging. `edit_image` against the panel's own `final.jpg` plus the cast sheets, at the **same `recommended_px`**, same scene, costumes, lighting and moment: "same moment, figures moved toward the lower left, the upper band left as plain wall and fog". Nothing else changes - a second take that redraws the scene is a different panel.
 - Use the bleed. `recommended_px` is ~20% bigger than `frame_px` on purpose, so the figures can be pushed a good quarter of the way across the frame while the shot itself stays identical. That margin is what makes a second take cheap; do not re-frame, just re-place.
-- A second take goes through the same checks: count the limbs, answer the drawn-in-lettering question again, then re-record `face_boxes` for wherever the faces ended up, since the lettering dodges them by those numbers. A head turned away from the reader is not a face - `"48, 12, 74, 40, back"` - and guarding it is what makes a letterer redraw a panel that was already right.
-- Promote with `copy_workspace_file`, then `render_comic_page`. If the words fit, the `redraw` clears itself. Only clear it by hand once the page renders clean: `edit_manifest("pages.1.panels.4.redraw", delete=True)`.
+- A second take goes through the same checks: the print question, the `baked_text` answer for the lettering it drew this time, and `face_boxes` re-recorded for wherever the faces ended up. A head turned away from the reader is not a face - `"48, 12, 74, 40, back"` - and counting the back of a head as a face is what makes a panel get redone for nothing.
+- Promote with `copy_workspace_file`, then `render_comic_page`. A `redraw` is data, so it survives until you delete it: once the page reads clean, `edit_manifest("pages.1.panels.4.redraw", delete=True)`.
 - A `split` on the same panel is not yours: it means the panel is carrying two beats of dialogue, and no picture can hold them. That goes back to `page_layout` to cut the page.
 
 ### Targeted Image Editing
@@ -148,8 +151,8 @@ When lettering cannot fit the drawing, the panel carries a `redraw` instead of a
 - Render at exactly that `recommended_px`. Any other aspect ratio gets stretched onto the 6.625 x 10.25 in trim.
 - Pass the featured character sheets first, and one approved interior panel for style continuity: `images="pages/page_02_panel_03_final.jpg, refs/char_01.jpg, refs/char_02.jpg"`.
 - Prompt template (use the cover panel's `story_beat` verbatim):
-  `"[style_bible], comic book cover illustration, [story_beat], dramatic hero composition with the cast grouped low in the frame and open sky across the top quarter, rich rim lighting, full bleed edge to edge artwork, no white border, no comic frame, no text, no speech bubbles, no words, no letters, no watermark"`.
-- Never ask Klein for the title, issue number, price or tagline — the masthead is `page_elements` data that `render_comic_page(0)` draws as vectors. If the model bakes lettering into the art, spend one of your 2 edit passes on `"remove all text, letters and logos, keep everything else identical"`.
+  `"[style_bible], comic book cover illustration, [story_beat], dramatic hero composition with the cast grouped low in the frame and open sky across the top quarter, rich rim lighting, full bleed edge to edge artwork, no white border, no comic frame, no lettering, no title, no logo, no watermark"`.
+- Never ask the model for the title, issue number, price or tagline: the masthead is `page_elements` data that `render_comic_page(0)` draws. If it bakes type into the cover anyway, spend one of your 2 edit passes on `"remove all text, letters and logos, keep everything else identical"`.
 - Keep the top ~20% of the frame as open sky, haze or skyline: that is where the masthead and tagline land. Same for the bottom strip behind the badge.
 - Inspect `pages/page_00_panel_01_raw.jpg` with `inspect_image` (max 2 edits), then `copy_workspace_file("pages/page_00_panel_01_raw.jpg", "pages/page_00_panel_01_final.jpg")`.
 
