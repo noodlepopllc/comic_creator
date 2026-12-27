@@ -5,7 +5,7 @@ description: Plan one comic page at a time - dramatic page goal, panel grid, per
 
 # Comic Page Layout Skill
 
-You own **page structure and script only**. You do not generate art and you do not position text. Your output is data in `comic_manifest.json` that an illustrator and a letterer will follow. One page at a time: never plan the whole issue in one shot.
+You own **page structure and script only**. You do not generate art, and you do not place text: the panels arrive from the image model with their lettering drawn into the picture. Your output is data in `comic_manifest.json` that an illustrator will follow. One page at a time: never plan the whole issue in one shot.
 
 ## 1. Your Tools And Nothing Else
 
@@ -19,7 +19,7 @@ You own **page structure and script only**. You do not generate art and you do n
 | `note_discovery(role, note, situation, tags)` | write down something the next run would otherwise pay to learn again |
 | `show_discoveries(role)` | read everything on record for your role |
 
-You have no image tools and no render tool. If you feel the urge to draw or to place a bubble, that is another agent's job.
+You have no image tools and no render tool. If you feel the urge to draw something, that is another agent's job.
 
 ## 2. Order Of Work For One Page
 
@@ -43,7 +43,7 @@ plan_comic_page(
 )
 ```
 
-4. `inspect_image` the wireframe. If a beat is crammed or a panel is dead space, re-plan that page - planning keeps the `lines` you wrote but drops placed bubbles, so settle geometry before the letterer runs.
+4. `inspect_image` the wireframe. If a beat is crammed or a panel is dead space, re-plan that page - planning keeps the `lines` you wrote, but once the art exists every change of geometry costs a drawing, so settle the grid here.
 5. Write the dialogue **the story gives this panel** - none of it, one line, or a whole exchange - and
    preferably write it into the plan in step 3 as a `lines` list, because a plan is the only moment the
    words are still free to change and `plan_comic_page` measures them against the paper it just cut.
@@ -57,18 +57,18 @@ plan_comic_page(page_num=3, grid_matrix=..., page_goal="...", panel_plans={
 })
 ```
 
-   Either way, one line at a time after the fact works too, and `edit_manifest` measures each write
-   against the panel it landed in and says so - a page planned before anyone wrote its dialogue has
-   measured nothing, so this is where a too-small panel finally gets noticed:
+  Either way, one line at a time after the fact works too, and `edit_manifest` reads each write back
+  against the panel it landed in: a named speaker missing from `cast`, or a line dropped into a panel
+  labelled `none`, comes straight back as `Worth knowing`:
 
 ```python
 edit_manifest("pages.3.panels.2.lines.-", '{"speaker":"CHAR_02","kind":"speech","text":"<what they admit>."}')
 edit_manifest("pages.3.panels.2.lines.-", '{"speaker":"CHAR_01","kind":"speech","text":"<the demand, in their own words>."}')
 ```
 
-   If the plan answers with `Over-dialogued` or `Wrong shape for the words`, fix it here - cut a line or
-   give the exchange a bigger panel. Both say the same thing about a page that cannot be lettered, and
-   after the art exists each one costs a drawing to find out.
+   If the plan answers that a panel carries heavy dialogue in paper that small, fix it here - span the
+   panel across another cell, or split the exchange into two panels. The words are drawn into the art,
+   so after the art exists every one of these costs a drawing to find out.
 
 6. Say who is actually on screen. The illustrator draws a reference sheet for every name in `cast`, and the model will draw everyone it is given - list both sisters for a two-hander, and only one for a solo shot even if the other is talking off panel. **An empty `cast` is a correct answer**: a hand, a door, an altar, a corridor and a room are all panels, and a book that puts a face in every frame is a book that never lets one land. The one thing that is a mistake is a panel with a named speaker and nobody in `cast` - the voice would be given to a stranger - and the tool says so when it happens:
 
@@ -104,7 +104,7 @@ twice in a row, which is how a book starts reading in one rhythm.
   of them gets through - so this is the one number that keeps a book varied. Answer it with another row
   of the table, or accept the repetition out loud when it is the effect you want.
 - **4 to 6 panels on a standard page** (`comic_rules.txt` §1), fewer than 4 reserved for splashes and
-  reveals, more than 8 cramping the bubbles. A page under 4 gets a note for the same reason.
+  reveals, more than 8 cramping the lettering. A page under 4 gets a note for the same reason.
 - **A page is read down, not around.** Two vertical panels beside one tall panel only work when the
   reading order cannot be misread: put the dialogue walking down the column, or choose another rhythm.
 
@@ -117,14 +117,14 @@ twice in a row, which is how a book starts reading in one rhythm.
 - A panel's size decides what it can hold, and the grid is chosen before anyone writes a word, so do the
   arithmetic while it is still free. A page's trim is 6.63 x 10.25 in, so a 3x2 grid gives about 9 in² a
   panel and a 4x2 grid about 7. `plan_comic_page` measures it against what you asked the panel to carry:
-  an exchange between two people wants **~9 in²** so both bubbles can sit in reading order, and a panel
-  under **~6 in²** is one line, a reaction, an insert or a sound effect - three bubbles in that much
-  paper cannot be arranged to read top to bottom, and the tool rejects the page for it. Widen the panel
-  across a cell, or cut the page into more panels. Shrinking the type is not a solution: 6 pt is the
-  floor, and a panel lettered at the floor is a wall of type, not a picture.
-- Words scale the same way. `word_budget` on each panel is what that much paper can hold (the rules'
-  50-75 for a full-size panel, less for less), so a page of small panels carrying a big page's
-  conversation is caught here rather than in the lettering.
+  an exchange between two people wants **~9 in²** so both voices read in order, and a panel under
+  **~6 in²** is one line, a reaction, an insert or a sound effect - three balloons in that much paper
+  cannot be read top to bottom, and the tool says so. Widen the panel across a cell, or cut the page
+  into more panels. There is no type size to step down: the lettering is drawn into the picture at the
+  size the picture is drawn, so a crowded panel stays crowded.
+- Words scale the same way. Every panel is drawn at its printed inches times 220 ppi (`recommended_px`),
+  so a full-width panel gets a far bigger canvas than a small one and its drawn lettering stays legible
+  at the size the book prints. A page of small panels carrying a big page's conversation is caught here.
 - The cover is page 0: `grid_matrix=[[1]]` with `full_bleed=True`, beat `cover_splash`, and describe open sky or haze in the top quarter so the masthead has room.
 
 ## 5. Writing Lines
@@ -135,16 +135,16 @@ twice in a row, which is how a book starts reading in one rhythm.
   omission. What the tools will not do is hand you a panel that is quietly half-written: a named speaker
   missing from `cast`, or a panel labelled `none` that has had a line dropped into it, both come back as
   `Worth knowing`.
-- `kind` is one of `speech`, `thought`, `whisper`, `shout`, `sfx`, `narrator` - the letterer maps it to a shape, so choose it deliberately.
-- Break a bubble into 1-3 short lines with `\n`; the letterer cannot reword your text, only place it.
-- Aim for 24-32 characters per line for a bubble in a normal-sized panel. If a line needs more, split it or move words into the next panel.
+- `kind` is one of `speech`, `thought`, `whisper`, `shout`, `sfx`, `narrator` - the illustrator draws it as that shape, so choose it deliberately.
+- Break a long line with `\n`. The model sets the type it draws, so a line that runs is a line that spills out of its balloon; a few short lines fit one shape.
+- Keep a line to what a balloon in a normal-sized panel can carry - roughly 24-32 characters. If it needs more, split it or move the second half into the next panel.
 - `sfx` entries are the sound word alone (`"KRAKAA!"`), and `narrator` is caption prose, not dialogue.
 - Match `dialogue_load` to what you actually wrote: `none` 0, `light` 1, `heavy` 2-3. It is the number the grid was chosen for, so a panel labelled `none` that receives a line was planned for paper it is not getting.
 
 ## 6. Do Not
 
 - Do not choose a `grid_matrix` before the beats exist - the tool rejects it, and it is backwards anyway.
-- Do not write `elements`, `rect_pct`, or coordinates; positioning belongs to the letterer.
+- Do not write coordinates or lettering positions; the words are drawn into the art by the illustrator.
 - Do not rewrite the whole manifest file; change one path with `edit_manifest`.
 - Do not restate panel geometry - `plan_comic_page` derives `pdf_rect` and `recommended_px`.
 

@@ -34,11 +34,15 @@ MAX_LONG = 2560       # documented ceiling for these models
 SNAP = 16             # DiTs want dimensions on a multiple
 
 COLUMNS = [
-    "arm", "page", "panel", "dialog", "model", "steps", "seed", "width", "height", "print_in",
-    "seconds", "peak_vram_mb", "authored_text", "asked_forms", "rendered_text", "accuracy",
-    "cap_height_px", "cap_height_mm", "region_hit", "tail_on_head", "face_overlap",
-    "crosses_border", "form_colour", "output", "prompt", "notes",
+    "arm", "page", "panel", "dialog", "model", "steps", "seed", "width", "height", "seconds",
+    "peak_vram_mb", "authored_text", "rendered_text", "accuracy", "cap_height_px",
+    "cap_height_mm", "region_hit", "tail_on_head", "face_overlap", "crosses_border", "output",
+    "prompt", "notes", "ocr_boxes", "editor_read", "lettering_form", "extra_text",
+    "asked_forms", "form_colour", "print_in",
 ]
+# Order matches results/measurement.csv's existing header, and the set is every column the
+# scorer writes too. append_row trusts the file's header over this list, but a fresh CSV has to
+# come out with all of it or the next appended row shifts again.
 
 
 def as_list(v):
@@ -261,7 +265,6 @@ def build_prompt(man, pg, pan, chars, dialog=True, signage_only=False, template=
         own authored coordinates instead of adjectives. The series title is left out on purpose:
         naming it made the model draw a cover, masthead included.
         """
-        fc = face_center(pan)
         who = pan.get("characters") or pan.get("cast")
         cast = []
         for cid in ([who] if isinstance(who, str) else as_list(who)):
@@ -360,13 +363,30 @@ def render(prompt, out_base, w, h, seed, refs=None):
 
 
 def append_row(row):
+    """Append one measurement. The file's own header decides the column order.
+
+    COLUMNS is only the schema for a file that does not exist yet. Once it does, writing in
+    COLUMNS order instead of header order is how a row silently shifts: score.py owns four
+    columns of its own (ocr_boxes, editor_read, lettering_form, extra_text), so COLUMNS drifted
+    behind the header by four and every field after the divergence landed one column to the
+    left - authored text in the OCR column, forms in the accuracy column, and an empty output
+    path the scorer then reported as a missing render.
+    """
     WORK.mkdir(parents=True, exist_ok=True)
-    fresh = not CSV_PATH.exists()
+    have_header = CSV_PATH.is_file() and CSV_PATH.stat().st_size > 0
+    fields = COLUMNS
+    if have_header:
+        with CSV_PATH.open(newline="", encoding="utf-8") as fh:
+            fields = next(csv.reader(fh), None) or COLUMNS
+        missing = [k for k in row if k not in fields]
+        if missing:
+            raise KeyError("measurement.csv has no column(s) %s - add them here and to the scorer "
+                           "instead of dropping the evidence" % ", ".join(missing))
     with CSV_PATH.open("a", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
-        if fresh:
+        w = csv.DictWriter(fh, fieldnames=fields, lineterminator="\n")
+        if not have_header:
             w.writeheader()
-        w.writerow(dict((k, row.get(k, "")) for k in COLUMNS))
+        w.writerow(dict((k, row.get(k, "")) for k in fields))
 
 
 def main():

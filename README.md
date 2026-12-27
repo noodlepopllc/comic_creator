@@ -1,21 +1,20 @@
 # comic_creator
 
-A comic book pipeline: [FLUX.2 Klein 4B](https://github.com/modelscope/DiffSynth-Studio) draws the
-panels, PyMuPDF letters them as vectors, and [smolagents](https://huggingface.co/docs/smolagents)
-runs the issue one page at a time.
+A comic book pipeline: the image model draws the panels **with their lettering in them**, PyMuPDF
+assembles them onto the page, and [smolagents](https://huggingface.co/docs/smolagents) runs the issue
+one page at a time.
 
-**Everything is data, not code.** What the director, the illustrator and the letterer decided - the
-page goal, the grid, each panel's beat, who is on screen, the dialogue, where every bubble sits and
-which way its tail points - all of it lives in `comic_manifest.json`, and the tools enforce and
-report on it. You review a comic by reading one JSON file and editing one value, never by reading
-Python.
+**Everything is data, not code.** What the director, the page layout and the illustrator decided - the
+page goal, the grid, each panel's beat, who is on screen, the dialogue the panel is told to draw - all
+of it lives in `comic_manifest.json`, and the tools enforce and report on it. You review a comic by
+reading one JSON file and editing one value, never by reading Python.
 
 ## How a page gets made
 
 ```
-story.md → page_layout → illustrator → letterer → pages/page_NN.pdf → comic_issue_01.pdf
-           (grid, beats,   (refs/ sheets,     (elements,          (merge_comic_pdf)
-            dialogue)       panel art)         vector type)
+story.md → page_layout → illustrator → pages/page_NN.pdf → comic_issue_01.pdf
+           (grid, beats,   (refs/ sheets,    (assemble panels        (merge_comic_pdf)
+            dialogue)       lettered art)     onto the paper)
 ```
 
 Each role is one agent with one skill file, and each page is its own conversation briefed from the

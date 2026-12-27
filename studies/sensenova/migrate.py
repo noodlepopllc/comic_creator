@@ -72,7 +72,7 @@ def sync_tickets(rows: list[dict]) -> str:
                        % (row["id"], PAGE, row["why"], row["exit_gate"], P.slug())})
         print("%s: %s" % (row["id"], row["ticket"][:10]))
     with PLAN.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys(, lineterminator="\n")))
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
     return req

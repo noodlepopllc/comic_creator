@@ -36,7 +36,7 @@ def merge_comic_pdf(page_numbers: list, output_pdf: str = "comic_issue_01.pdf",
             for pid, p in pg.get("panels", {}).items():
                 flags += [f"page {pnum} panel {pid}: {f}" for f in p.get("qc_flags") or []]
                 if p.get("redraw"):
-                    flags.append(f"page {pnum} panel {pid}: lettering cannot be set in this drawing - "
+                    flags.append(f"page {pnum} panel {pid}: this drawing needs a second take - "
                                  f"{p['redraw'].get('reason', 'needs a second take')}")
                 if p.get("split"):
                     flags.append(f"page {pnum} panel {pid}: too many words for one panel - "

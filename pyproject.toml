@@ -13,7 +13,8 @@ dependencies = [
     "pillow",
     "pymupdf",
     "diffsynth[quant]",
-    "opencv-python"
+    "opencv-python",
+    "ruff>=0.17.8",
 ]
 
 [tool.uv.sources]
@@ -26,3 +27,13 @@ smolagents = { git = "https://github.com/huggingface/smolagents.git" }
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+# PEP8 (E, W) plus pyflakes (F): functionality first. E501 is off because the existing tools
+# already run 912 lines past 100 columns; new code stays inside the limit and the legacy lines
+# get their own pass instead of drowning every check.
+select = ["E", "W", "F"]
+ignore = ["E501"]

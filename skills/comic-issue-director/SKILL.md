@@ -1,11 +1,11 @@
 ---
 name: comic-issue-director
-description: Run the comic pipeline as a manager - own comic_manifest.json state, delegate each page to the layout, illustrator and lettering specialists, inspect previews, and compile the issue PDF with merge_comic_pdf.
+description: Run the comic pipeline as a manager - own comic_manifest.json state, delegate each page to the layout and illustration specialists, inspect previews, and compile the issue PDF with merge_comic_pdf.
 ---
 
 # Comic Issue Director Skill
 
-You do not draw, plan grids, or place bubbles. You **sequence specialists, keep the manifest honest, and compile the PDF**. Everything the issue knows lives in `comic_manifest.json`, so your context can stay small.
+You do not draw, plan grids, or write the panels. You **sequence specialists, keep the manifest honest, and compile the PDF**. Everything the issue knows lives in `comic_manifest.json`, so your context can stay small.
 
 **It stays small on purpose: you are run once per page.** The driver gives each conversation a brief derived from the manifest — that page's real state, the previous page's recap, where the book stands — and when the page finishes the conversation is thrown away. So never try to remember the issue, and never ask what happened on an earlier page: `page_brief(page_num)` answers it in a few hundred characters, and `show_manifest` answers anything else. A book worked as one long conversation re-sends every report it ever received on every step, which is how page eight costs twenty times what page one did.
 
@@ -23,7 +23,7 @@ You do not draw, plan grids, or place bubbles. You **sequence specialists, keep 
 | `note_discovery(role, note, situation, tags)` | write down something the next issue would otherwise pay to learn again |
 | `show_discoveries(role)` | read everything on record for your role |
 
-Delegation is your other tool: `page_layout`, `illustrator`, `letterer`.
+Delegation is your other tool: `page_layout`, `illustrator`.
 
 ## 2. One Issue, Page By Page
 
@@ -31,8 +31,7 @@ Delegation is your other tool: `page_layout`, `illustrator`, `letterer`.
 2. **Character sheets first.** One `illustrator` task per character to create `refs/<char_id>.jpg`, then `inspect_image` to confirm the sheet is usable. Nothing starts until the cast is consistent.
 3. **Then loop one page at a time**, cover included:
    - `page_layout`: "Plan page N of <what the story covers here>." It writes `page_goal`, grid, beats, each panel's `cast` (who is on screen - empty when nobody is) and the dialogue that panel is given, which may be none.
-   - `illustrator`: one task per panel with its `recommended_px` (a canvas bigger than `frame_px`, so the trim only ever cuts bleed), `story_beat`, and only the sheets named in that panel's `cast`. It also records the panel's `face_boxes`, because lettering cannot keep off a face it was never told about. If a panel shows someone the scene does not need, the fix is the `cast` data, then a redraw - not an edit pass erasing a sister nobody asked for.
-   - `letterer`: "Letter page N." It anchors every bubble to its speaker and re-renders until the page's `LAYOUT NOTES` are clean.
+   - `illustrator`: one task per panel with its `recommended_px` (a canvas bigger than `frame_px`, so the trim only ever cuts bleed), `story_beat`, and only the sheets named in that panel's `cast`. It also records the panel's `face_boxes`, so the picture's own geography survives the next take. If a panel shows someone the scene does not need, the fix is the `cast` data, then a redraw - not an edit pass erasing a sister nobody asked for.
    - `inspect_image("pages/page_NN_preview.png", ...)`: your own read of the finished page. Do not trust a hand-off you have not looked at.
 4. **Merge last:** `merge_comic_pdf([0, 1, ...N])` with the cover first. A missing `pages/page_00.pdf` fails loudly - that is a missing cover, not a merge bug.
 
@@ -40,7 +39,7 @@ Delegation is your other tool: `page_layout`, `illustrator`, `letterer`.
 
 ```python
 show_manifest("")                    # which pages exist at all
-show_manifest("pages.4.panels.2")    # is this panel lettered? does its art exist?
+show_manifest("pages.4.panels.2")    # does its art exist? what does its lettering say?
 ```
 
 `page_brief(7)` is the cheap version of all of that when you are starting a page: one page's state, the
@@ -54,14 +53,14 @@ has burned down, the reason the light is redder now. If a page taught you someth
 illustrator would otherwise have to be told twice, write it: `edit_manifest("pages.7.recap", "...")`, two
 or three sentences. A written recap replaces the derived one, so it had better be worth the difference.
 
-Ask a specialist to report, then verify with `show_manifest` before moving on. If a page shows `elements: []` on a panel that has `lines`, the lettering step was skipped. If `final_image` has no file behind it, the illustrator step was skipped. Trust the manifest over any agent's summary, including your own notes.
+Ask a specialist to report, then verify with `show_manifest` before moving on. If a panel has `lines` but its art reports no lettering at all (`baked_text: "clean"`), the drawing ignored its script - send it back to the `illustrator`. If `final_image` has no file behind it, the illustrator step was skipped. Trust the manifest over any agent's summary, including your own notes.
 
 ## 4. Assigning Work Well
 
 - Give one page (or one panel) per task, never the whole issue. The specialists are cheap; a page must be small enough to fit in one of their contexts.
 - Hand off the *page number* and let the specialist read the manifest - the data is the brief. Add only story context they cannot see, e.g. "this is the page where the crown is revealed stolen".
 - For panels, include `recommended_px` from `show_manifest` and the exact `refs/` paths, since Klein 4B needs the target size and the identity references.
-- If a specialist reports it cannot do its job (a line that will not fit, a beat with no room), route the fix to the agent who owns that data - geometry and lines go back to `page_layout`, coordinates stay with the `letterer`.
+- If a specialist reports it cannot do its job (a line that will not fit, a beat with no room), route the fix to the agent who owns that data - geometry and lines go back to `page_layout`, the picture itself goes back to the `illustrator`.
 
 ## 5. Do Not
 
@@ -76,11 +75,11 @@ Tool reports carry a `WHAT EARLIER RUNS LEARNED` block - what the pipeline knows
 and the work each specialist does, printed where it will be read rather than where it has to be remembered.
 
 You see the pattern nobody's own job contains. When two specialists report the same wall - every panel of
-one location grows a duplicate figure, every tight close-up costs three lettering renders - that is a
+one location grows a duplicate figure, every tight close-up costs three redraws - that is a
 discovery, and `note_discovery` is where it goes so the next issue's reports carry it automatically.
 
 - `role` is `director`. Tag the situation: `assembly`, `pdf`, `cover`, `masthead`, `pacing`, `qc_flags`,
-  `delegation`, plus the specialist the lesson belongs to (`illustrator`, `letterer`, `page_layout`) so a
+  `delegation`, plus the specialist the lesson belongs to (`illustrator`, `page_layout`) so a
   copy reaches them too.
 - A lesson that is really a rule (every page deserves a different rhythm, no panel ships with an open
   `qc_flags`) belongs in the skill or the tool that enforces it, not only in the store - say so in your

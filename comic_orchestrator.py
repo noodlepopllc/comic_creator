@@ -23,14 +23,12 @@ from smolagents import (
 from tools.discoveries import lessons_for_path, note_discovery, show_discoveries
 from tools.merge_comic_pdf import merge_comic_pdf
 from tools.manifest_edit import promotion_gate
-from tools.overlay_bubble_grid import overlay_bubble_grid
 from tools.manifest_edit import edit_manifest, show_manifest
 from tools.page_brief import (compose_brief, page_brief, page_complete, page_order, page_status,
                               parse_pages)
 from tools.plan_comic_page import plan_comic_page
 from tools.render_comic_page import render_comic_page
 from tools.render_comic_panel import render_comic_panel
-from tools.bubble_planner import place_panel_text
 
 # PROJECT is where the code lives: skills, utils, the model launcher. WORKSPACE is the issue being made
 # - the folder this run writes story.md, comic_manifest.json, refs/, pages/ and the PDF into. Every tool
@@ -155,8 +153,8 @@ def copy_workspace_file(src_path: str, dst_path: str) -> str:
     'pages/page_01_panel_01_raw.jpg' to 'pages/page_01_panel_01_final.jpg') without re-rendering.
 
     Promoting a panel's raw art to its final is the moment the art is declared good, so the panel must
-    have answered whether the picture has lettering drawn into it (see `baked_text` on the panel):
-    lettering placed over a balloon the generator drew itself ships as two balloons.
+    have answered what lettering the picture carries (see `baked_text` on the panel): the words the model
+    drew are the page's lettering, so an unanswered panel is an unreviewed one.
 
     Args:
         src_path: Workspace-relative source file path.
@@ -299,18 +297,19 @@ def run_tokens(out) -> int:
 
 
 with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
-    # Three single-job specialists. Each one gets only the tools its own skill describes, so it cannot
-    # drift into another's work: layout writes data, illustrator writes pixels, letterer writes coordinates.
+    # Two single-job specialists. Each one gets only the tools its own skill describes, so it cannot
+    # drift into another's work: layout writes data, illustrator writes pixels.
     page_layout = build_agent(
         library,
         agent_cls=ToolCallingAgent,
         name="page_layout",
         description=(
             "Plans ONE comic page: reads the story, writes page_goal, chooses the grid and per-panel beats, "
-            "and authors the dialogue lines that later get lettered. Follow skills/comic-page-layout."
+            "and authors the dialogue lines the illustrator draws into the panel. Follow "
+            "skills/comic-page-layout."
         ),
         model=model,
-        instructions="You lay out ONE comic page at a time and write its beats and dialogue lines into comic_manifest.json. You never draw and never place text. When a page teaches you something the skill does not say, write it down with note_discovery (role page_layout) before you finish - never paste a long finding into your final answer, where it gets truncated. Load and follow the comic-page-layout skill.",
+        instructions="You lay out ONE comic page at a time and write its beats and dialogue lines into comic_manifest.json. You never draw, and you never place text: the words you write are drawn into the panel by the illustrator. When a page teaches you something the skill does not say, write it down with note_discovery (role page_layout) before you finish - never paste a long finding into your final answer, where it gets truncated. Load and follow the comic-page-layout skill.",
         tools=[plan_comic_page, inspect_image, read_story, *manifest_tools, *discovery_tools],
         max_steps=25,
     )
@@ -322,13 +321,15 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
         description=(
             "Turns ONE planned panel into finished artwork at the panel's recommended_px using FLUX.2 Klein 4B "
             "(generate_image for character sheets, edit_image for panels passing only that panel's `cast` sheets "
-            "as references), inspects the result and promotes it with copy_workspace_file. Follow "
+            "as references), drawing the panel's dialogue, captions and sound effects into the picture itself, "
+            "inspects the result, renders its panel PDF and promotes it with copy_workspace_file. Follow "
             "skills/klein4b-prompting."
         ),
         model=model,
         instructions="You generate comic artwork for ONE panel or character sheet per task, at the exact "
-                     "pixel size given in the manifest. You never plan layouts and never place or reword "
-                     "lettering, but what you saw on the panel you just drew is data only you can write: "
+                     "pixel size given in the manifest. You never plan layouts, and the words you draw are the "
+                     "ones the panel's `lines` already gave you - never reword them. What you saw on the panel "
+                     "you just drew is data only you can write: "
                      "record `qc_flags`, the `baked_text` answer and `face_boxes` with edit_manifest - "
                      "copy_workspace_file refuses to promote a panel whose `baked_text` answer is missing, "
                      "so answer it and promote again rather than retrying the copy. When a drawing teaches "
@@ -336,34 +337,17 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
                      "always comes out wrong - write it down with note_discovery (role illustrator) rather "
                      "than pasting it into your final answer. Load and follow the "
                      "klein4b-prompting skill.",
-        tools=[*tc.tools, inspect_image, copy_workspace_file, *manifest_tools, *discovery_tools],
+        tools=[*tc.tools, inspect_image, copy_workspace_file, render_comic_panel,
+               *manifest_tools, *discovery_tools],
         max_steps=50,
     )
 
-    letterer = build_agent(
-        library,
-        agent_cls=ToolCallingAgent,
-        name="letterer",
-        description=(
-            "Letters ONE panel at a time to completion - speech, thought, whisper and shout bubbles, sound "
-            "effects and narrator boxes - by turning the panel's written `lines` into positioned `elements`. "
-            "place_panel_text scores the whole panel and writes every box and tail in one pass; "
-            "render_comic_panel then checks that answer once, and only a verdict or a note that the panel is "
-            "short of room is worth changing anything for. A page is assembled with render_comic_page only "
-            "once every panel on it is finished. Follow skills/comic-lettering."
-        ),
-        model=model,
-        instructions="You letter ONE panel at a time from the dialogue lines the layout agent already wrote: call place_panel_text first - it reads the panel's faces and art and writes every box, tail and line break into `elements` - then render that panel ONCE with render_comic_panel. Do not build placements by hand and do not re-render to chase a note. You never reword dialogue, never draw, and never change geometry except where a verdict says the plan has no room. When a panel teaches you something the skill does not say - a shape of frame where a bubble always drags across a face - write it down with note_discovery (role letterer) before your final answer, never as a paragraph inside it. Load and follow the comic-lettering skill.",
-        tools=[place_panel_text, overlay_bubble_grid, render_comic_panel, render_comic_page,
-               inspect_image, *manifest_tools, *discovery_tools],
-        max_steps=50,
-    )
 
     manager = build_agent(
         library,
         agent_cls=ToolCallingAgent,
         name="comic_director",
-        description="Runs the issue as a manager: owns comic_manifest.json state, delegates each page to page_layout, illustrator and letterer, inspects every preview, and compiles the PDF.",
+        description="Runs the issue as a manager: owns comic_manifest.json state, delegates each page to page_layout and illustrator, assembles the page from its finished panels, inspects every preview, and compiles the PDF.",
         model=model,
         tools=[
             merge_comic_pdf,
@@ -371,10 +355,11 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
             write_workspace_file,
             inspect_image,
             page_brief,
+            render_comic_page,
             *manifest_tools,
             *discovery_tools,
         ],
-        managed_agents=[page_layout, illustrator, letterer],
+        managed_agents=[page_layout, illustrator],
         # One page per conversation, so one conversation never needs two hundred steps: the driver runs
         # this agent once per page with its own brief and step cap (see the page loop below).
         max_steps=50,
@@ -393,30 +378,34 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
         "Delegate in order: page_layout plans this page (goal, grid, beats, cast, dialogue lines). Then "
         "work its panels ONE AT A TIME, in order, never starting the next before the current one is "
         "finished. One delegation is one panel: never send illustrator a task that names more than one "
-        "panel, and never draw a page's worth of art before any of it is lettered - art for panels 1-4 "
-        "with no words on any of them is four unfinished panels, not one finished page. For the current "
+        "panel, and never draw a page's worth of art before any of it is rendered into a panel PDF - art "
+        "for panels 1-4 with no panel PDF on any of them is four unfinished panels, not one finished "
+        "page. For the current "
         "panel: illustrator draws it at its recommended_px - a canvas bigger than the frame, composition "
         "and faces inside the middle so the frame window only cuts bleed - passing only that panel's "
-        "`cast` as reference sheets (never the whole roster, or the model draws the extras) and recording "
-        "its `face_boxes`; letterer letters that one panel with render_comic_panel and nudges its data "
-        "until the panel reports nothing; then you inspect_image that panel's own preview before calling "
-        "it done. A panel is finished only when its own render says no verdicts and not NOT LETTERED: a "
-        "panel whose art is done but whose `lines` have no `elements` is half finished, and it is the "
-        "half that looks finished. Only when every panel on the page is finished does letterer assemble "
+        "`cast` as reference sheets (never the whole roster, or the model draws the extras), drawing the "
+        "words in that panel's `lines` into the picture as balloons, caption boxes and sound effects, and "
+        "recording "
+        "its `face_boxes`; illustrator then renders that one panel with render_comic_panel, which turns "
+        "the promoted art into its panel PDF; then you inspect_image that panel's own preview before calling "
+        "it done. A panel is finished only when its panel PDF exists and the words it drew are the words "
+        "its `lines` authored: a panel whose art is done but whose lines were never drawn in is half "
+        "finished, and it is the half that looks finished. Only when every panel on the page is finished "
+        "do you assemble "
         "the page with render_comic_page, which places the finished panel PDFs and names any panel that "
         "is missing or stale; then inspect_image the page preview yourself. Check that no face is "
-        "covered by lettering and none is cut off by the frame, and that the number of people in every "
+        "cut off by the frame, that every word on the page is a word the page's `lines` or `page_elements` "
+        "authored, and that the number of people in every "
         "panel is the number its `cast` asked for - a character drawn twice is the mistake a reader "
         "notices first. "
         "Route what a panel reports instead of absorbing it: a `redraw` goes back to illustrator (one "
-        "edit pass, or a second take with the figures out of `quiet_zones_pct`), a `split` or a "
-        "plan-time `Over-dialogued` / `Wrong shape for the words` goes back to page_layout to cut the "
+        "edit pass, or a second take with the figures moved where the lettering has clear paper), a `split` or a "
+        "plan-time advisory about the page's rhythm goes back to page_layout to cut the "
         "page into more panels or give the exchange a bigger frame, and nothing counts as fixed until "
-        "re-rendering that panel stops reporting it. A `qc_flags` entry is a debt the drawing owes - "
-        "never park a lettering fix in one, because it then routes to an agent who cannot close it and "
-        "the page never finishes: fix the element and delete the flag. Illustrator answers the "
-        "drawn-in-lettering question (`baked_text`) before promoting, because a balloon the generator "
-        "drew itself is the one problem lettering cannot layout around. "
+        "re-rendering that panel stops reporting it. A `qc_flags` entry is a debt the drawing owes, so it "
+        "goes back to illustrator and is closed by the redraw, never by a text edit. Illustrator answers "
+        "what the panel's lettering says (`baked_text`) before promoting, because that answer is the "
+        "record of which words the picture actually carries. "
         "Change manifest values one at a time with edit_manifest, never by rewriting the file. Finish by "
         "reporting, in two sentences: what this page now holds, and any debt still open on it."
     )
@@ -455,7 +444,7 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
         if not wanted and page_complete(manifest, n):
             # Restarting a half-finished issue must not pay for the pages that are already done. Naming a
             # page on the command line is how you say you want one worked anyway.
-            print(f"=== page {n}: already drawn, lettered and assembled - skipping ===", flush=True)
+            print(f"=== page {n}: already drawn and assembled - skipping ===", flush=True)
             continue
         print(f"=== page {n} ===", flush=True)
         for attempt in (1, 2):
@@ -491,7 +480,7 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
         print(f"--- page {n} done" + (f": {got:,} tokens in this conversation" if got else "")
               + " ---", flush=True)
     if not worked:
-        print("Nothing needed work: every page the manifest has is drawn, lettered and assembled. "
+        print("Nothing needed work: every page the manifest has is drawn and assembled. "
               "Name a page ('3' or '1-4') to rework one.", flush=True)
     print("=== compile ===", flush=True)
     result = manager.run(
