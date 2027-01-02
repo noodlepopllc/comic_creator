@@ -26,7 +26,7 @@ costs only the unfinished pages.
 | Path | What it is |
 | --- | --- |
 | `comic_orchestrator.py` | the agents and the driver loop: one conversation per page, in page order |
-| `tools/` | every capability an agent calls: layout planning, panel and page rendering, the bubble placement planner, manifest editing, page briefs, PDF merge, the discovery store |
+| `tools/` | every capability an agent calls: layout planning, panel and page rendering, the bubble placement planner, manifest editing, page briefs, PDF merge, the discovery store, and the folder a panel fix works in |
 | `skills/` | what each role is told to do, including the house numbers the tools enforce |
 | `diffsynth-media-generator/server.py` | launcher for the local image model |
 | `utils/` | the model clients |
@@ -48,7 +48,26 @@ python _quality.py                               # ALL PASS when the pipeline is
 ```
 
 The first run writes its own issue folder next to the code - one per story and date - and every later
-run resumes from the `comic_manifest.json` inside it.
+run resumes from the `comic_manifest.json` inside it. [docs/manual.md](docs/manual.md) is the how-to:
+every command, where each file lives, how to read a report, and what to do when something goes wrong.
+
+### Fixing one panel you looked at
+
+Measurement catches a clipped face and a wrong word. It does not catch a body with two right arms, and
+that is the kind of thing a person notices first. So one panel can be repaired on its own:
+
+```bash
+cd issue_2026-12-28
+python ../comic_orchestrator.py --page 2 --panel 4 \
+       --note "she has two right arms, and a bit of her left arm shows as she shakes hands"
+```
+
+The issue folder is copied to `issue_2026-12-28_fix1` and the fix happens there - the drawn issue is
+opened once, to be copied, and never written to. Inside the copy the director looks at the panel, hands
+the note to the illustrator (one edit pass if the mistake is local, a fresh take if the body itself is
+wrong), and re-renders that panel, that page and the merged PDF. Run the same command again for a second
+attempt: it copies from the original again, so an attempt that goes badly costs a folder and nothing
+else. `--dry-run` shows the copy it would make and the brief it would hand over, and writes nothing.
 
 ## Local history and publishing
 

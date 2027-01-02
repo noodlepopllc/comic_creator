@@ -1,9 +1,7 @@
-page,panel,arm,seed,src_px,print_in,ppi_as_manifest,ppi_on_page,cap_height_mm_print,min_cap_mm,meets_floor,output
-2,1,A7,42,1056x832,"3.675,2.896",364.1,287.3,2.72;3.02;3.24,2.72,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A7_p02_panel_01_s42.png
-2,2,A7,42,1056x832,"3.675,2.896",364.1,287.3,,0,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A7_p02_panel_02_s42.png
-2,3,A7,42,1056x832,"3.675,2.896",364.1,287.3,1.25,1.25,no,C:\Users\drift\create_comic\files\tmp\sens_feas\A7_p02_panel_03_s42.png
-2,4,A9,42,1056x832,"3.675,2.896",364.1,287.3,6.84,6.84,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A9_p02_panel_04_s42.png
-2,5,A9,42,1536x1216,"7.343,5.813",268.5,209.2,6.84;7.62,6.84,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A9_p02_panel_05_s42.png
-3,1,A9,42,1216x960,"5.124,4.045",326.5,237.3,3.84;3.84;4.17;4.71;4.93,3.84,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A9_p03_panel_01_s42.png
-3,2,A1t,42,672x1120,"2.507,4.178",357.4,268.1,6.37;8.06;15.28,6.37,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A1t_p03_panel_02_s42.png
-3,5,A1t,42,1792x928,"7.850,4.065",300.7,228.3,5.27;5.37;5.37;5.99;7.12;7.43;9.6,5.27,yes,C:\Users\drift\create_comic\files\tmp\sens_feas\A1t_p03_panel_05_s42.png
+page,panel,src_px,print_in,ppi_on_page,baked_line_box_mm,vector_line_box_mm,min_line_box_mm,kind,meets_floor,type_on_page,words_asked,drawn_text,final_image
+2,1,1184x928,"3.802,2.980",311.4,3.94;3.94,,3.94,baked,yes,2,2,Who's there?,pages/page_02_panel_01_final.jpg
+2,2,1184x928,"3.613,2.831",327.7,0.86;2.45;2.59;2.73,,0.86,baked,no,4,3,EASY. JUST SCAVENGING | 公 | ®,pages/page_02_panel_02_final.jpg
+2,3,1632x1632,"5.958,5.958",273.9,1.21,,1.21,baked,no,1,0,®,pages/page_02_panel_03_final.jpg
+2,4,1184x928,"2.978,2.334",397.6,3.02;3.08,,3.02,baked,yes,2,5,What's that on your neck?,pages/page_02_panel_04_final.jpg
+2,5,1184x928,"3.449,2.703",343.3,2.68;3.02;3.36,,2.68,baked,yes,3,6,Collar. Nothing you need to know.,pages/page_02_panel_05_final.jpg
+2,6,1760x672,"5.947,2.271",295.9,3.46;3.75;4.21;4.21,,3.46,baked,yes,4,15,My master sent me. Strip this ship. | And he can watch us through this light.,pages/page_02_panel_06_final.jpg

@@ -19,6 +19,7 @@ and missing it.
 """
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
 
@@ -31,8 +32,18 @@ RESULTS = Path(__file__).resolve().parent / "results"
 MIN_PRINT_MM = 2.0  # the legibility floor requirement R2 measures against
 
 
-def placed_images(issue: str, page: int) -> list[dict]:
-    """Every image on an assembled page: what it was drawn at, and where it lands in inches."""
+def placed_images(issue: str, page: int) -> tuple[list[dict], list[dict]]:
+    """An assembled page, read as what prints: each panel's own image bytes, plus any vector type.
+
+    The bytes come out of the PDF rather than off a path, because a path is a guess. Joining panels
+    to renders by page/panel/width measured a render from a different take that was never promoted,
+    and reported lettering 1.25 mm tall in a panel whose art has no lettering in it at all.
+
+    The vector spans come with them because both kinds of type are on the page at once during the
+    migration: a panel whose pixels hold no words is only wordless if the page also draws no text
+    over it. Half the book is still Klein art with the deleted lettering engine's bubbles on it, and
+    reading only the pixels called those pages silent.
+    """
     pdf = ROOT / issue / "pages" / ("page_%02d.pdf" % page)
     if not pdf.is_file():
         raise SystemExit("no assembled page at %s - run render_comic_page(%d) first" % (pdf, page))
@@ -44,65 +55,80 @@ def placed_images(issue: str, page: int) -> list[dict]:
         if not w_in or not h_in:
             continue
         out.append({"src_w": info["width"], "src_h": info["height"], "x": x0, "y": y0,
-                    "in_w": round(w_in, 3), "in_h": round(h_in, 3),
-                    "ppi": round(info["width"] / w_in, 1)})
+                    "x1": x1, "y1": y1, "in_w": round(w_in, 3), "in_h": round(h_in, 3),
+                    "ppi": round(info["width"] / w_in, 1),
+                    "bytes": doc.extract_image(info["xref"])["image"]})
+    spans = [{"text": s["text"], "h_pt": (s["bbox"][3] - s["bbox"][1]),
+              "cx": (s["bbox"][0] + s["bbox"][2]) / 2.0, "cy": (s["bbox"][1] + s["bbox"][3]) / 2.0}
+             for b in doc[0].get_text("dict")["blocks"] if b["type"] == 0
+             for l in b["lines"] for s in l["spans"] if s["text"].strip()]
     doc.close()
     # reading order: top to bottom, then left to right
-    return sorted(out, key=lambda i: (round(i["y"] / 40), i["x"]))
+    return sorted(out, key=lambda i: (round(i["y"] / 40), i["x"])), spans
 
 
-def letters_in_mm(png: Path, ppi: float) -> list[float]:
-    """Cap heights of the drawn lettering, at the resolution the page actually prints at."""
+def measure(im: dict, tmp: Path) -> tuple[list[float], list[str]]:
+    """The lettering inside one placed image: its heights in print mm, and the words it says."""
     import shape as S
     from PIL import Image
 
-    h_px = Image.open(png).size[1]
-    out = []
-    for o in S.objects(str(png)):
+    tmp.write_bytes(im["bytes"])
+    h_px = Image.open(tmp).size[1]
+    mms, texts = [], []
+    for o in S.objects(str(tmp)):
+        if o.get("joined"):
+            texts.append(o["joined"])
         for d in o.get("dets", [o]):
             p = d.get("pct") or o["pct"]
             frac = (p[3] - p[1]) / 100.0
             if frac > 0.004:
-                out.append(round(frac * h_px / ppi * 25.4, 2))
-    return sorted(out)
+                mms.append(round(frac * h_px / im["ppi"] * 25.4, 2))
+    tmp.unlink(missing_ok=True)
+    return sorted(mms), texts
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--issue", default="Sand_Of_Broken_Skies")
     ap.add_argument("--pages", default="2,3", help="assembled pages to measure")
-    ap.add_argument("--arm", default="A9", help="which renders the panels came from")
     a = ap.parse_args()
 
-    meas = list(csv.DictReader(open(ROOT / "studies/sensenova/results/measurement.csv", encoding="utf-8")))
+    man = json.load(open(ROOT / a.issue / "comic_manifest.json", encoding="utf-8"))
+    tmp = RESULTS / "_placed.jpg"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
     out = []
-    print("%-8s %-6s %-11s %7s %7s %7s %6s  %s" % ("page", "panel", "src px", "print in",
-                                                   "ppi draw", "ppi print", "min mm", "verdict"))
+    print("%-6s %-6s %-11s %-9s %9s %10s %8s  %s" % ("page", "panel", "src px", "print in",
+                                                     "ppi on page", "min mm", "words", "verdict"))
     for page in [int(p) for p in a.pages.split(",")]:
-        for k, im in enumerate(placed_images(a.issue, page), start=1):
-            row = next((r for r in meas if r["page"] == str(page) and r["panel"] == str(k)
-                        and r["arm"].startswith(a.arm)
-                        and abs(int(r["width"]) - im["src_w"]) <= 64), None)
-            if not row or not Path(row["output"]).is_file():
-                print("%-8s %-6s %-11s %7s %7s %7s %6s  %s"
-                      % (page, k, "%dx%d" % (im["src_w"], im["src_h"]), "%.2f" % im["in_w"],
-                         "-", "-", "-", "no render on record"))
-                continue
-            mms = letters_in_mm(Path(row["output"]), im["ppi"])
-            draw_ppi = int(row["width"]) / float(row["print_in"].split(",")[0]) if row.get("print_in") else 0
-            smallest = min(mms) if mms else 0
-            verdict = ("wordless panel" if not mms else
+        images, spans = placed_images(a.issue, page)
+        for k, im in enumerate(images, start=1):
+            mms, words = measure(im, tmp)
+            inside = [s for s in spans if im["x"] <= s["cx"] <= im["x1"] and im["y"] <= s["cy"] <= im["y1"]]
+            vmms = [round(s["h_pt"] / 72.0 * 25.4, 2) for s in inside]
+            panel = ((man.get("pages", {}).get(str(page), {}).get("panels", {}) or {}).get(str(k)) or {})
+            asked = sum(len(((l.get("text") or "").split())) for l in (panel.get("lines") or []))
+            all_mm = mms + vmms
+            smallest = min(all_mm) if all_mm else 0
+            kind = ("baked+vector" if mms and vmms else "baked" if mms else
+                    "vector only" if vmms else "none")
+            verdict = ("wordless panel" if not all_mm else
+                       "vector type: old pipeline" if kind == "vector only" else
                        "meets %.1f mm" % MIN_PRINT_MM if smallest >= MIN_PRINT_MM else
                        "UNDER %.1f mm" % MIN_PRINT_MM)
-            print("%-8s %-6s %-11s %7s %7s %7s %6s  %s"
-                  % (page, k, "%dx%d" % (im["src_w"], im["src_h"]), "%.2fx%.2f" % (im["in_w"], im["in_h"]),
-                     draw_ppi, im["ppi"], ("%.2f" % smallest) if mms else "-", verdict))
-            out.append({"page": page, "panel": k, "arm": row["arm"], "seed": row["seed"],
-                        "src_px": "%dx%d" % (im["src_w"], im["src_h"]), "print_in": "%.3f,%.3f" % (im["in_w"], im["in_h"]),
-                        "ppi_as_manifest": round(draw_ppi, 1), "ppi_on_page": im["ppi"],
-                        "cap_height_mm_print": ";".join(str(m) for m in mms),
-                        "min_cap_mm": smallest, "meets_floor": "yes" if not mms or smallest >= MIN_PRINT_MM else "no",
-                        "output": row["output"]})
+            print("%-6s %-6s %-11s %-9s %9s %8s %8s %-13s %s"
+                  % (page, k, "%dx%d" % (im["src_w"], im["src_h"]),
+                     "%.2fx%.2f" % (im["in_w"], im["in_h"]), im["ppi"],
+                     ("%.2f" % smallest) if all_mm else "-",
+                     "%d/%d" % (len(mms) + len(vmms), asked), kind, verdict))
+            out.append({"page": page, "panel": k, "src_px": "%dx%d" % (im["src_w"], im["src_h"]),
+                        "print_in": "%.3f,%.3f" % (im["in_w"], im["in_h"]), "ppi_on_page": im["ppi"],
+                        "baked_line_box_mm": ";".join(str(m) for m in mms),
+                        "vector_line_box_mm": ";".join(str(m) for m in vmms),
+                        "min_line_box_mm": smallest, "kind": kind,
+                        "meets_floor": "yes" if not all_mm or smallest >= MIN_PRINT_MM else "no",
+                        "type_on_page": len(all_mm), "words_asked": asked,
+                        "drawn_text": " | ".join(words + [s["text"] for s in inside])[:300],
+                        "final_image": panel.get("final_image", "")})
     RESULTS.mkdir(parents=True, exist_ok=True)
     with (RESULTS / "printsize.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(out[0].keys()) if out else ["page"], lineterminator="\n")

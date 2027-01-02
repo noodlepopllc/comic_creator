@@ -18,6 +18,7 @@ def main():
     parser.add_argument('-W', '--width', type=int, default=WIDTH)
     parser.add_argument('-H', '--height', type=int, default=HEIGHT)
     parser.add_argument('-E', '--seed', type=int, default=SEED)
+    parser.add_argument('-x', '--ext', type=str, default='jpg', help='Output extension; the media server passes png')
     args = parser.parse_args()
     prompt=args.prompt
     output=args.output
@@ -61,7 +62,9 @@ def main():
         image = pipe(prompt=prompt, edit_image=edit_images, seed=args.seed, rand_device="cuda", width=args.width, height=args.height, num_inference_steps=8)
     else:
         image = pipe(prompt=prompt, seed=args.seed, rand_device="cuda", width=args.width, height=args.height, num_inference_steps=8)
-    image.save(f"{output}.jpg")
+    import os  # PNG is lossless at any level, so the level only buys write speed; 0 stores pixels
+    kw = {"compress_level": int(os.environ.get("COMIC_PNG_COMPRESS", "6"))} if args.ext.lower() == "png" else {}
+    image.save(f"{output}.{args.ext}", **kw)
 
 if __name__ == '__main__':
     main()

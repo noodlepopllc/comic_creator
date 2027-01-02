@@ -226,8 +226,27 @@ TAILED = ("speech", "shout")          # only these forms can point at a mouth
 STUDY = Path(__file__).resolve().parent
 
 
-def cue(kind, text, where_txt="", tail_txt=""):
-    """One lettering form, phrased once, optionally with a place and a tail direction.
+def owner_for(speaker, man):
+    """How to describe the person who owns this balloon, without ever naming them.
+
+    "The speaker's mouth" is not a description: with two figures in the frame the model has to invent
+    a speaker, and it picks by geometry - the tail lands on whoever is nearest. A proper name works
+    better but leaks into the art as baked text, so the manifest carries a short visual descriptor per
+    character (`prompt_descriptor`) and that is what the tail is bound to. No descriptor, no claim:
+    the phrasing falls back to the old wording rather than guessing.
+    """
+    if not speaker:
+        return ""
+    chars = (man or {}).get("characters") or {}
+    found = chars.get(str(speaker)) if isinstance(chars, dict) else next(
+        (c for c in chars if isinstance(c, dict) and str(c.get("id") or c.get("name")) == str(speaker)), None)
+    if not isinstance(found, dict):
+        return ""
+    return str(found.get("prompt_descriptor") or "").strip()
+
+
+def cue(kind, text, where_txt="", tail_txt="", who=""):
+    """One lettering form, phrased once, optionally with a place, a tail direction and an owner.
 
     A kind outside the vocabulary used to fall through to "sound-effect lettering", which silently
     turned a thought bubble into an explosion. Here that is an error instead.
@@ -239,6 +258,9 @@ def cue(kind, text, where_txt="", tail_txt=""):
     body = FORMS[k] % text
     if k not in TAILED:
         tail_txt = ""            # a thought cloud that "points at the mouth" is not a thought cloud
+    if who:
+        body = body.replace("the speaker's mouth", "the mouth of the " + who)
+        tail_txt = tail_txt.replace("the speaker's mouth", "the mouth of the " + who)
     extra = " ".join(x for x in (where_txt, tail_txt) if x)
     return body + (", " + extra if extra else "")
 
@@ -286,7 +308,8 @@ def build_prompt(man, pg, pan, chars, dialog=True, signage_only=False, template=
                 cues.append(cue("sfx", t, where(e["rect"])))
             else:
                 cues.append(cue(e["style"], t, where(e["rect"]),
-                                tail_word(e.get("tail"), face_for(e, pan))))
+                                tail_word(e.get("tail"), face_for(e, pan)),
+                                who=owner_for(e.get("speaker"), man)))
         lines = ["STYLE: " + str(man.get("style_bible") or "").strip()[:400],
                  "CHARACTER: " + "; ".join(c for c in cast if c),
                  "PANEL: (%s) %s" % (pan.get("beat_type", ""), str(pan.get("story_beat") or "").strip()),

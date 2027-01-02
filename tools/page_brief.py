@@ -21,7 +21,7 @@ from smolagents import tool
 MAX_LINE = 96          # one panel's beat, as it reads in a briefing
 MAX_RECAP = 1500       # the whole recap: longer and it is a page of its own, not a summary
 
-_ART = re.compile(r"page_(\d+)_panel_(\d+)_final\.jpg$")
+_ART = re.compile(r"page_(\d+)_panel_(\d+)_final\.(?:png|jpg)$")
 
 
 def _panels(manifest: dict, page_num) -> dict:
@@ -152,15 +152,23 @@ def page_complete(manifest: dict, page_num) -> bool:
     there is no separate lettering pass to wait for. This is what lets a restarted run resume instead of
     doing finished work over again: with no page named on the command line, finished pages are skipped.
 
-    A panel carrying a qc_flag, or a redraw/split marker, is never finished: something on it is known to
-    be wrong, and skipping the page would be the tool deciding for itself that the flag did not matter.
+    A panel marked for a redraw or a split is never finished: that is work someone still owes it.
+
+    A qc_flag left on promoted art is different, and the house rule already says so - one edit pass is
+    spent on it, and if the mistake survives the panel is promoted anyway and the flag stays as a debt.
+    `page_status` prints those under DEBTS and `merge_comic_pdf` repeats them at the end, so the book
+    carries its known flaws in the open. Counting a settled debt as unfinished work is what made a
+    driver re-run a page that could not change, give up after the second attempt, and leave the rest of
+    the issue undrawn. A flag on art that never landed is still unfinished - `art_done` says so.
     """
     panels = _panels(manifest, page_num)
     if not panels:
         return False
-    return (all(art_done(p) for p in panels.values())
-            and not any(p.get("qc_flags") or p.get("redraw") or p.get("split") for p in panels.values())
-            and _exists(f"pages/page_{int(page_num):02d}.pdf"))
+    if not all(art_done(p) for p in panels.values()):
+        return False
+    if any(p.get("redraw") or p.get("split") for p in panels.values()):
+        return False
+    return _exists(f"pages/page_{int(page_num):02d}.pdf")
 
 
 def page_order(manifest: dict, requested: list | None = None) -> list:

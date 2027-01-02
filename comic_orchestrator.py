@@ -21,6 +21,7 @@ from smolagents import (
 )
 
 from tools.discoveries import lessons_for_path, note_discovery, show_discoveries
+from tools.fix_issue import copy_issue, fix_brief, fix_folder, pristine
 from tools.merge_comic_pdf import merge_comic_pdf
 from tools.manifest_edit import promotion_gate
 from tools.manifest_edit import edit_manifest, show_manifest
@@ -55,6 +56,36 @@ for i, a in enumerate(sys.argv):
         break
 
 
+def _pop_arg(name: str):
+    """`--note "what I saw"` in or out of argv, so a fix option's value is never mistaken for a page list."""
+    if name in sys.argv:
+        i = sys.argv.index(name)
+        if i + 1 >= len(sys.argv):
+            raise SystemExit(f"{name} needs a value.")
+        value = sys.argv[i + 1]
+        del sys.argv[i:i + 2]
+        return value
+    return None
+
+
+# The post-process: `--page 2 --panel 4 --note "she has two right arms"`. One panel a person looked at,
+# fixed in a copy of the issue so the drawn one survives the attempt (see tools/fix_issue.py). Popped out
+# of argv here because a bare `2` is what the page-range parser reads as "page 2 of the book".
+FIX_PAGE, FIX_PANEL, FIX_NOTE = (_pop_arg(a) for a in ("--page", "--panel", "--note"))
+_missing = [n for n, v in (("--page", FIX_PAGE), ("--panel", FIX_PANEL), ("--note", FIX_NOTE)) if v is None]
+if _missing and len(_missing) != 3:
+    raise SystemExit("A panel fix needs --page N --panel K and --note \"what you saw\" together "
+                     f"(missing: {', '.join(_missing)}). The issue is copied to <name>_fixN and worked "
+                     "there; the original folder is never written to.")
+if FIX_NOTE is not None:
+    try:
+        FIX_PAGE, FIX_PANEL = int(FIX_PAGE), int(FIX_PANEL)
+    except ValueError:
+        raise SystemExit("--page and --panel take whole numbers.")
+FIXING = FIX_NOTE is not None
+DRY_RUN = "--dry-run" in sys.argv or bool(os.environ.get("COMIC_FIX_DRY"))
+
+
 def _issue_dirname() -> str:
     """The story's title as a slug, today's date, and a counter if the name is taken.
 
@@ -87,6 +118,25 @@ WORKSPACE.mkdir(parents=True, exist_ok=True)
 if not (WORKSPACE / "story.md").exists() and (PROJECT / "story.md").exists():
     shutil.copy(PROJECT / "story.md", WORKSPACE / "story.md")  # start from the draft, not from nothing
 os.chdir(WORKSPACE)
+if FIXING:
+    # The one run that must not work where it started. A fix asks the model for a picture, and a picture
+    # is a coin flip against the one already on the page, so the issue is copied first and the original
+    # is left exactly as it was. `_fix2` copies from the pristine issue, not from `_fix1`: a second
+    # attempt starts from what shipped, not from what the first attempt did to it.
+    SOURCE = pristine(WORKSPACE)
+    FIX_DEST = fix_folder(SOURCE)
+    if DRY_RUN:
+        print(f"DRY RUN: would copy {SOURCE} to {FIX_DEST} and fix page {FIX_PAGE} panel {FIX_PANEL} "
+              f"there. Nothing was written.\n\nThe brief that would be handed over:\n\n"
+              + fix_brief(FIX_PAGE, FIX_PANEL, FIX_NOTE, SOURCE, FIX_DEST), flush=True)
+        raise SystemExit(0)
+    WORKSPACE = copy_issue(SOURCE, FIX_DEST)
+    os.chdir(WORKSPACE)
+    # Say it again after the copy, because the guard that keeps a fix run honest reads this to know which
+    # folder it is allowed to write: without it the run owns the original again and the copy protects
+    # nothing. Reads are still open both ways - comparing against the drawn page is the point of the copy.
+    os.environ["COMIC_ISSUE_DIR"] = str(WORKSPACE)
+    print(f"Fixed copy: {WORKSPACE}   (original left untouched: {SOURCE})", flush=True)
 # Say where the work is going, and say truly: an issue is judged by its folder, and the way back into a
 # half-finished one is to run this script from inside it.
 RESUMING = (WORKSPACE / "comic_manifest.json").exists()
@@ -150,7 +200,7 @@ model = QwenSafeServerModel(
 def copy_workspace_file(src_path: str, dst_path: str) -> str:
     """
     Copies an approved image file within the workspace (for example, copying
-    'pages/page_01_panel_01_raw.jpg' to 'pages/page_01_panel_01_final.jpg') without re-rendering.
+    'pages/page_01_panel_01_raw.png' to 'pages/page_01_panel_01_final.png') without re-rendering.
 
     Promoting a panel's raw art to its final is the moment the art is declared good, so the panel must
     have answered what lettering the picture carries (see `baked_text` on the panel): the words the model
@@ -166,6 +216,11 @@ def copy_workspace_file(src_path: str, dst_path: str) -> str:
         return "Error: Paths must stay inside workspace."
     if not src.is_file():
         return f"Error: Source file not found: {src_path}"
+    if src.suffix.lower() != dst.suffix.lower():
+        return (f"Error: {dst_path} is {dst.suffix} but {src_path} is {src.suffix}. Artwork is PNG now, "
+                "so a copy across extensions is a lossy re-encode that leaves a twin file behind for the "
+                f"next panel to pick up by accident. Copy to the same extension ({src.suffix}), and treat "
+                "the file at its own path as the deliverable.")
     blocked = promotion_gate(dst_path)
     if blocked:
         return blocked
@@ -260,7 +315,7 @@ discovery_tools = [note_discovery, show_discoveries]
 
 # The launcher lives with the code, but the pictures it makes belong to the issue: PROJECT tells it
 # where `utils/klein4b.py` is, WORKSPACE tells it where images and refs belong. Without the second,
-# "pages/x.jpg" would mean the project root to the generator and the issue folder to every other tool.
+# "pages/x.png" would mean the project root to the generator and the issue folder to every other tool.
 server = StdioServerParameters(
     command=sys.executable,
     args=[str(PROJECT / "diffsynth-media-generator" / "server.py")],
@@ -312,6 +367,13 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
         instructions="You lay out ONE comic page at a time and write its beats and dialogue lines into comic_manifest.json. You never draw, and you never place text: the words you write are drawn into the panel by the illustrator. When a page teaches you something the skill does not say, write it down with note_discovery (role page_layout) before you finish - never paste a long finding into your final answer, where it gets truncated. Load and follow the comic-page-layout skill.",
         tools=[plan_comic_page, inspect_image, read_story, *manifest_tools, *discovery_tools],
         max_steps=25,
+        # One tool call at a time, always. The framework runs every tool call in one reply through a
+        # thread pool by default, and almost nothing here is safe to race: two generate_image/edit_image
+        # calls hit one GPU behind one stdio MCP session that has no queue, and two manifest edits both
+        # start from the same read and the later save silently erases the earlier one - no error, so a
+        # batch that "succeeded" is the dangerous case, not the safe one. Serialization is the rule the
+        # skills state; this argument is what stops an agent from testing it.
+        max_tool_threads=1,
     )
 
     illustrator = build_agent(
@@ -340,6 +402,10 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
         tools=[*tc.tools, inspect_image, copy_workspace_file, render_comic_panel,
                *manifest_tools, *discovery_tools],
         max_steps=50,
+        # The MCP image server is one model on one GPU with no request queue: two renders issued in one
+        # reply are two claims on the same weights, and the loser comes back empty or times out. Draw
+        # one picture, read the report, then draw the next.
+        max_tool_threads=1,
     )
 
 
@@ -364,6 +430,9 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
         # this agent once per page with its own brief and step cap (see the page loop below).
         max_steps=50,
         verbosity_level=2,
+        # A managed agent runs as a tool, so two delegated agents in one reply would run two panels -
+        # and two manifest edits - at once. One thing at a time, here as everywhere.
+        max_tool_threads=1,
         instructions=PROJECT.joinpath("AGENTS.md").read_text(encoding="utf-8"),
     )
 
@@ -416,7 +485,7 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
     manifest_path = WORKSPACE / "comic_manifest.json"
     manifest = (json.loads(manifest_path.read_text(encoding="utf-8"))
                 if manifest_path.exists() else {})
-    if not manifest.get("pages") and not manifest.get("page_count"):
+    if not FIXING and not manifest.get("pages") and not manifest.get("page_count"):
         # A brand new issue gets one conversation of its own: read the story, decide how many pages it
         # is, split it into a page map, draw the cast. This is the only run that needs the whole story in
         # mind at once, so it is the only run that pays for it.
@@ -436,6 +505,18 @@ with ToolCollection.from_mcp(server, trust_remote_code=True) as tc:
     if not int(manifest.get("page_count") or 0) and not wanted:
         print("NOTE no page_count in the manifest - working the pages it already has. Ask the director "
               "to write page_count and page_map, or the book stops where the planning stopped.", flush=True)
+    if FIXING:
+        # One panel, one conversation: a look, one illustrator task, and the two re-renders that follow.
+        print(f"=== fix: page {FIX_PAGE} panel {FIX_PANEL} of {SOURCE.name} - working in {WORKSPACE.name} ===",
+              flush=True)
+        out = manager.run(fix_brief(FIX_PAGE, FIX_PANEL, FIX_NOTE, SOURCE, WORKSPACE), max_steps=30)
+        preview = WORKSPACE / f"page_{FIX_PAGE:02d}_preview.png"
+        print(f"=== fix finished ({run_tokens(out)} tokens). Look at: {preview}\n"
+              f"    The original is untouched at {SOURCE}.\n"
+              f"    Run the same command again for another attempt - it copies from the original again, "
+              f"so a bad attempt costs a folder and nothing else. ===", flush=True)
+        raise SystemExit(0)
+
     worked = []
     for n in page_order(manifest, wanted):
         # Re-read every time: the page that just finished changed the file, and the next brief has to

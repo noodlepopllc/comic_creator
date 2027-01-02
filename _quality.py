@@ -645,9 +645,14 @@ def _panels44(**over2):
 check("a panel's words are drawn into its art, so finished art is a finished panel, words or none",
       page_complete(done44, 44) and page_complete(
           _panels44(elements=[], lines=[{"who": "Alora", "text": "Not this."}]), 44), "")
-check("a page with a flag on it is never called finished, because the flag is the page saying otherwise",
-      not page_complete(_panels44(qc_flags=["two heads for one name"]), 44)
-      and not page_complete(_panels44(redraw=True), 44), "")
+check("a flag left on promoted art is a debt the book ships with, not a page that never finishes",
+      page_complete(_panels44(qc_flags=["two heads for one name"]), 44)
+      and "DEBTS" in page_status(_panels44(qc_flags=["two heads for one name"]), 44),
+      page_status(_panels44(qc_flags=["two heads for one name"]), 44))
+check("a redraw is unfinished work, whatever the art on the panel looks like",
+      not page_complete(_panels44(redraw=True), 44), "")
+check("and a flag on art that never landed is still unfinished work",
+      not page_complete(_panels44(qc_flags=["two heads"], final_image="", panel_pdf=""), 44), "")
 check("so a restarted run resumes: the driver skips pages the file says are done and works the rest",
       "page_complete(manifest, n)" in _src and "already drawn and assembled" in _src, "")
 check("and a run that found nothing to do says so instead of silently recompiling",
@@ -754,4 +759,83 @@ check("a page a page map skips over is said out loud in its brief, not planned b
 check("and a page that has one is briefed with it, which is what saves the story from being re-read",
       "Quin reaches the cell before the barrier fails" in compose_brief(
           {"page_map": {"3": "Quin reaches the cell before the barrier fails"}, **half}, 3, 6), "")
+
+# ---- the post-process: one panel, fixed in a copy, so the drawn issue survives the attempt ----
+from tools.fix_issue import copy_issue, fix_brief, fix_folder, pristine
+
+fx = BOX / "fix_source"
+(fx / "pages").mkdir(parents=True, exist_ok=True)
+(fx / "comic_manifest.json").write_text(
+    json.dumps({"title": "fx", "page_count": 1, "pages": {"1": {"panels": {"4": {}}}}}), encoding="utf-8")
+(fx / "pages" / "page_01_panel_04_final.png").write_bytes(b"x")
+(fx / "comic_manifest.json.lock").write_text("", encoding="utf-8")
+attempt1 = fix_folder(fx)
+copy_issue(fx, attempt1)
+check("a fix run names its attempt beside the issue it came from", attempt1.name == "fix_source_fix1",
+      attempt1.name)
+check("the copy holds the art and leaves the stale lock behind",
+      (attempt1 / "pages" / "page_01_panel_04_final.png").is_file()
+      and not (attempt1 / "comic_manifest.json.lock").exists(), sorted(p.name for p in attempt1.iterdir()))
+check("and the source keeps its own manifest",
+      json.load(open(fx / "comic_manifest.json", encoding="utf-8"))["title"] == "fx", "")
+(attempt1 / "comic_manifest.json").write_text('{"title": "ruined by attempt 1"}', encoding="utf-8")
+check("a second attempt starts from the issue, not from what the first attempt did to it",
+      pristine(attempt1).resolve() == fx.resolve()
+      and fix_folder(pristine(attempt1)).name == "fix_source_fix2", pristine(attempt1).name)
+torn = BOX / "torn_source"
+torn.mkdir(exist_ok=True)
+(torn / "comic_manifest.json").write_text('{"title": "whole", "page_count": 2}{"title": "frag',
+                                          encoding="utf-8")
+t1 = copy_issue(torn, BOX / "torn_source_fix1")
+check("an issue caught mid-save is repaired in the copy, where repairing is free",
+      json.load(open(t1 / "comic_manifest.json", encoding="utf-8"))
+      == {"title": "whole", "page_count": 2}, "")
+check("and the original keeps the bytes it was given",
+      (torn / "comic_manifest.json").read_text(encoding="utf-8").startswith('{"title": "whole",'), "")
+refused = ""
+try:
+    copy_issue(BOX / "not_an_issue", BOX / "never_made")
+except FileNotFoundError as exc:
+    refused = str(exc)
+check("a folder with no manifest is refused, not copied", "no comic_manifest.json" in refused, refused)
+twice = ""
+try:
+    copy_issue(fx, attempt1)
+except FileExistsError as exc:
+    twice = str(exc)
+check("and a fix folder is never worked in twice", "never worked in twice" in twice, twice)
+brief = fix_brief(1, 4, "she has two right arms", fx, attempt1)
+check("the fix brief names the panel, the copy, the original, and the human's own words",
+      all(s in brief for s in ("pages.1.panels.4", "fix_source_fix1", "fix_source",
+                               "she has two right arms", "render_comic_panel(1, 4)", "qc_flags")),
+      brief[:160])
+check("and it says the drawing, not the flag, closes the debt", "closed by the drawing" in brief, "")
+check("a redraw is told to carry the page's look, so fixing an arm cannot change an outfit",
+      all(s in brief for s in ("previous approved panel", "palette", "prompt_traits", "style_bible")),
+      "")
+check("and drifting the page's look keeps the flag open instead of reading as cosmetic",
+      "not cosmetic" in brief, "")
+cover_brief = fix_brief(0, 1, "the badge overlaps the masthead", fx, attempt1)
+check("a cover note is told the type is page furniture, so it edits and re-renders instead of redrawing",
+      "pages.0.page_elements" in cover_brief and "page furniture" in cover_brief, cover_brief[:200])
+check("and only a plain panel gets that furniture lecture", "page furniture" not in brief, "")
+check("the merge on a cover fix is told to put the cover first", "the cover first" in brief, "")
+os.environ["COMIC_ISSUE_DIR"] = str(attempt1)
+(attempt1 / "comic_manifest.json").write_text(json.dumps({"page_count": 1}), encoding="utf-8")
+outside = edit_manifest("page_count", "9", manifest_path=str(fx / "comic_manifest.json"))
+check("a fix run cannot reach out of its own folder by path",
+      "outside the folder this run owns" in outside
+      and json.load(open(fx / "comic_manifest.json", encoding="utf-8"))["page_count"] == 1, outside[:120])
+check("inside its own folder it still edits normally",
+      "page_count: 1 -> 2" in edit_manifest("page_count", "2",
+                                            manifest_path=str(attempt1 / "comic_manifest.json")), "")
+del os.environ["COMIC_ISSUE_DIR"]
+check("and with no run root set nothing is refused, so a normal run is untouched",
+      "page_count" in edit_manifest("page_count", "1", manifest_path=str(fx / "comic_manifest.json")), "")
+_orch = (ROOT / "comic_orchestrator.py").read_text(encoding="utf-8")
+check("the fix rides the same command as the page loop, one flag set for one panel",
+      "--page" in _orch and "--panel" in _orch and "--note" in _orch and "fix_brief" in _orch
+      and "copy_issue" in _orch, "")
+check("a fix run stops before the page loop, so it never plans a book it was asked to repair",
+      _orch.rindex("if FIXING:") < _orch.index("for n in page_order("), "")
 

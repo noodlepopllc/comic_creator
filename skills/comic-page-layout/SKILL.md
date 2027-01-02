@@ -143,6 +143,9 @@ twice in a row, which is how a book starts reading in one rhythm.
 
 ## 6. Do Not
 
+- Do not call two tools in one reply - one `edit_manifest`, read what it printed, then the next. These
+  tools are not queued, so calls issued together race over the same manifest and the last save wins,
+  dropping the other write with no error to show for it.
 - Do not choose a `grid_matrix` before the beats exist - the tool rejects it, and it is backwards anyway.
 - Do not write coordinates or lettering positions; the words are drawn into the art by the illustrator.
 - Do not rewrite the whole manifest file; change one path with `edit_manifest`.

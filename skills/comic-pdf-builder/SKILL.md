@@ -65,7 +65,7 @@ After planning, each page entry has this structure. **Only the shape is an examp
   "characters": {
     "CHAR_01": {
       "name": "<name from story.md>",
-      "ref_image": "refs/char_01.jpg",
+      "ref_image": "refs/char_01.png",
       "prompt_traits": "<age, build, face, hair colour and style, signature outfit with its colours, expression - all from story.md>"
     }
   },
@@ -92,8 +92,8 @@ After planning, each page entry has this structure. **Only the shape is an examp
           "frame_px": [928, 480],
           "recommended_px": [1296, 672],
           "border": true,
-          "raw_image": "pages/page_01_panel_01_raw.jpg",
-          "final_image": "pages/page_01_panel_01_final.jpg",
+          "raw_image": "pages/page_01_panel_01_raw.png",
+          "final_image": "pages/page_01_panel_01_final.png",
           "cast": ["CHAR_01", "CHAR_02"],
           "face_boxes": [[34, 8, 62, 42]],
           "qc_flags": ["extra arm on the right figure"],
@@ -149,7 +149,7 @@ If a page needs bespoke vector graphics (curved tails, multi-bubble connectors, 
 
 1. `plan_comic_page(N, grid_matrix, page_goal=..., panel_plans=...)` - the page's paper and its beats, with each panel's `lines` so the lettering is decided before anyone draws. Check `pages/page_NN_wireframe.png` before asking for art.
 2. Per panel, `edit_image` at that panel's `recommended_px` with the panel's `cast` sheets as the only references, drawing its `lines` into the picture as balloons, caption boxes and sound effects (§ klein4b-prompting decides the wording and the lettering's look).
-3. `inspect_image` the raw panel: answer `baked_text`, write `qc_flags`, write the `face_boxes`, then `copy_workspace_file` to promote `_raw.jpg` to `_final.jpg`.
+3. `inspect_image` the raw panel: answer `baked_text`, write `qc_flags`, write the `face_boxes`, then `copy_workspace_file` to promote `_raw.png` to `_final.png`.
 4. `render_comic_panel(N, K)` - the panel art as its own PDF, and a preview PNG to look at before the next panel is drawn.
 5. `render_comic_page(N)` - the page: every panel PDF dropped into its `pdf_rect`, borders, page number and any `page_elements`.
 6. `inspect_image("pages/page_NN_preview.png", ...)`: faces readable, lettering legible, reading order top-to-bottom and left-to-right. Fix what the notes name with `edit_manifest` - `frame_win_pct`, `pdf_rect`, `border`, the `page_elements` - and re-render.
@@ -212,7 +212,7 @@ Every box above was measured against this trim, so the first render is clean and
 | credits | `[40, 95, 95, 98]` | 8 pt | Right-aligned strip on the bottom edge |
 
 - A `caption` with `"text": ""` paints only its rectangle, so legibility over busy art is solved with a scrim (`fill_opacity` `0.2`→`0.35`) and/or `outline_color` — data, not code.
-- Cover art is generated like any panel: `pages/page_00_panel_01_raw` → `inspect_image` → `copy_workspace_file` to `pages/page_00_panel_01_final.jpg`. Ask for `images="<approved interior panel>, refs/char_01.jpg, ..."` so the cover matches the book, and keep the top ~20% as open sky.
+- Cover art is generated like any panel: `pages/page_00_panel_01_raw` → `inspect_image` → `copy_workspace_file` to `pages/page_00_panel_01_final.png`. Ask for `images="<approved interior panel>, refs/char_01.png, ..."` so the cover matches the book, and keep the top ~20% as open sky.
 - Iterate on `pages/page_00_preview.png` just like interior pages; the only cover-specific judgement is whether the type competes with the art.
 
 ## 6. What To Edit When Something Looks Wrong
@@ -225,7 +225,7 @@ Every box above was measured against this trim, so the first render is clean and
 | a balloon sits on top of a face | the lettering is part of the picture, so this is a drawing fix: a `qc_flags` entry naming it, then a second take at the same `recommended_px` with the figures where the words can sit in clear paper |
 | the dialogue will not fit the panel's paper | `print_in` says what the panel actually is; cut a line or re-plan the page so the exchange gets more paper. Drawn-in type cannot be stepped down afterwards |
 | unwanted black frame on a full-bleed page | `edit_manifest("pages.0.panels.1.border", "true")` (or `false`) |
-| `missing image` warning in the render log | the `_final.jpg` was never promoted - run `copy_workspace_file` |
+| `missing image` warning in the render log | the `_final.png` was never promoted - run `copy_workspace_file` |
 | a character is on screen who should not be | the panel's `cast` handed the illustrator an extra sheet: `edit_manifest("pages.1.panels.2.cast", "CHAR_01")`, then have the illustrator redraw that panel with only that reference |
 | `N% of the drawing lies outside the window` | the drawing is not the shape the frame is: redraw at the panel's `recommended_px` with the composition inside the middle 80%. If the model will not hold that shape, draw it at `fallback_px` (a square) and cut the band with `frame_win_pct`. `"fit":"contain"` letterboxes the whole drawing instead - a last resort, and the panel is never stretched |
 | `that is the orientation, not a size problem` | width and height were swapped when the panel was drawn: redraw at `recommended_px` with the axes the right way round |
@@ -262,3 +262,9 @@ edit_manifest("pages.7.panels.2.lines.1", delete=True)                          
 - `value` is JSON when it parses (`"8.5"` is a number, `"heavy"` is a string, `"[50,2,96,20]"` or `50, 2, 96, 20` is a list of numbers), otherwise the raw string.
 - Every edit prints `path: old -> new` and which `render_comic_page` to re-run. Edits that would invent a page or panel you never planned are refused — call `plan_comic_page` instead of guessing at geometry.
 - One call per change is the point: it keeps each step reviewable, and the printout is the change log.
+- **One tool call per reply, and wait for it.** Never issue two `edit_manifest` calls - or an edit and a
+  `copy_workspace_file` - in the same parallel block. There is no queue behind these tools, so calls that
+  arrive together race: the manifest edits read the same copy, and the last save wins, so all but one
+  write is gone. The failure that hurts is the quiet one - nothing errors, the batch reports success, and
+  the field comes back empty when the next tool reads it. Issue the call, read what it printed, then
+  issue the next. Where a job needs several changes, it needs several replies, not one batched reply.

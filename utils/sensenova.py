@@ -34,6 +34,7 @@ from PIL import Image
 WIDTH=832
 HEIGHT=480
 SEED=42
+GRID=32   # the model draws on this lattice only, and raises rather than rounding
 
 REMBG_MODEL = "isnet-general-use"
 # Cosine similarity to the measured backdrop: at or above the second, the pixel is the backdrop;
@@ -371,6 +372,14 @@ def _salience_mask(image, model):
     mask = remove(image.convert("RGB"), session=_REMBG_SESSION, only_mask=True)
     return np.asarray(ImageOps.exif_transpose(mask).convert("L"), dtype=np.float64) / 255.0
 
+def snap(value, axis):
+    """Nearest size the model accepts. The planner snaps too; this keeps an older plan renderable."""
+    best = max(GRID, int(round(value / GRID)) * GRID)
+    if best != value:
+        print(f"snapped {axis} {value} -> {best} to fit the model's {GRID}px grid", flush=True)
+    return best
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser()
@@ -380,6 +389,8 @@ def main():
     parser.add_argument('-W', '--width', type=int, default=WIDTH)
     parser.add_argument('-H', '--height', type=int, default=HEIGHT)
     parser.add_argument('-E', '--seed', type=int, default=SEED)
+    parser.add_argument('-x', '--ext', type=str, default='png',
+                        help='Output extension. The comic pipeline passes png; alpha work must stay png.')
     parser.add_argument('-A', '--alpha', action='store_true', help='Cut the subject out of its backdrop into a real alpha channel (same as --alpha-mode chroma; ask the prompt for the subject isolated on a solid flat #FF00FF magenta background)')
     parser.add_argument('--alpha-mode', choices=['chroma', 'flat', 'white', 'stencil'], default=None,
                         help="chroma: hue key + rembg, for assets that may contain other colours. "
@@ -432,10 +443,12 @@ def main():
     else:
         pipe.load_lora(pipe.dit, ModelConfig(model_id="SenseNova/SenseNova-U1.6-8B-MoT-LoRAs", origin_file_pattern="SenseNova-U1.6-8B-MoT-LoRA-8step-v1.0.safetensors"))
 
+    width = snap(args.width, "width")
+    height = snap(args.height, "height")
     if len(edit_images):
-        image = pipe(prompt=prompt, edit_image=edit_images, seed=args.seed, height=args.height, width=args.width, num_inference_steps=steps, cfg_scale=1.0, shift=3.0)
+        image = pipe(prompt=prompt, edit_image=edit_images, seed=args.seed, height=height, width=width, num_inference_steps=steps, cfg_scale=1.0, shift=3.0)
     else:
-        image = pipe(prompt=prompt, seed=args.seed, height=args.height, width=args.width, num_inference_steps=steps, cfg_scale=1.0, shift=3.0)
+        image = pipe(prompt=prompt, seed=args.seed, height=height, width=width, num_inference_steps=steps, cfg_scale=1.0, shift=3.0)
     raw = image
     mode = args.alpha_mode or ("chroma" if args.alpha else None)
     facts = {}
@@ -452,8 +465,13 @@ def main():
 
         facts = facts or describe(raw, image)
         Path(f"{output}.matte.json").write_text(json.dumps({"mode": mode, **facts}), encoding="utf-8")
-    image.save(f"{output}.png")
-    print(f"saved {output}.png mode={image.mode}")
+    ext = args.ext.lstrip(".").lower()
+    if ext in ("jpg", "jpeg") and image.mode != "RGB":
+        raise SystemExit(f"--ext {ext} cannot hold an alpha channel (mode {image.mode}); ask for png")
+    import os  # PNG is lossless at any level, so the level only buys write speed; 0 stores pixels
+    kw = {"compress_level": int(os.environ.get("COMIC_PNG_COMPRESS", "6"))} if ext == "png" else {}
+    image.save(f"{output}.{ext}", **kw)
+    print(f"saved {output}.{ext} mode={image.mode}")
 
 if __name__ == '__main__':
     main()

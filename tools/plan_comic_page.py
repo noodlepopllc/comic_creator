@@ -22,6 +22,7 @@ GUTTER = 12.0
 PRINT_PPI = 220.0
 MAX_PX = 2560        # documented longest side (aspects_resolutions.txt); 2K is what it was trained at
 MIN_LONG = 896       # never send the model a postage stamp: below this, buy extra pixels anyway
+MODEL_GRID = 32      # the model rounds BOTH axes up to this, so a planned size off it is not the size you get
 BLEED = 1.2          # panels are drawn 20% larger than their frame so a trim only ever cuts bleed
 # A page's trim is 6.63x10.25 in, so a 3x2 grid gives roughly 15 in² a panel and a 4x2 grid roughly
 # 7.5. Which is to say the grid decides what a panel can hold before a word of it is written: two people
@@ -46,7 +47,7 @@ VALID_BEAT_TYPES = {
     "action_beat",
 }
 
-def _snap(val: float, step: int = 16) -> int:
+def _snap(val: float, step: int = MODEL_GRID) -> int:
     return max(step, int(round(val / step) * step))
 
 
@@ -95,18 +96,20 @@ def _authored_lines(lines) -> list | None:
 
 
 def _canvas(box_w: float, box_h: float, long_side: int, cap: int = MAX_PX) -> tuple:
-    """The /16-aligned canvas that keeps this panel's own aspect ratio as closely as possible.
+    """The canvas on the model's own size grid that keeps this panel's aspect as closely as possible.
 
-    FLUX only requires multiples of 16, so the sizes must never be rounded to a coarse step or
-    clamped by a minimum that applies to both axes: a wide strip planned as 429x128 pts needs
-    roughly 1280x384, and flooring its short side at 512 silently asked for a 1.8:1 drawing to
-    fill a 3.34:1 frame - which is how 46% of the artwork, and a character's chin, got cut away.
-    A ratio the renderer can match within 2% is a panel that is never cropped at all.
+    SenseNova rounds both axes UP to a multiple of MODEL_GRID, so a size planned off that grid is not
+    the size that comes back: a panel planned at 1264x992 (its ratio exactly, on the old /16 grid)
+    arrived as 1280x992 and the assembler refused a 1.6% aspect miss against the frame. Planning on the
+    grid means the drawing returns exactly as asked, and the search below is what finds the grid size
+    whose ratio still matches the frame. FLUX only asked for multiples of 16; a coarse step or a
+    minimum applied to both axes is what once cut 46% of a drawing - and a character's chin - out of a
+    wide strip. A ratio the renderer matches within 2% is a panel that is never cropped at all.
     """
     ratio = box_w / box_h
     target = int(max(64, min(cap, long_side)))
     best = None
-    for long_px in range(max(64, target - 80), min(cap, target + 160) + 1, 16):
+    for long_px in range(max(MODEL_GRID, target - 160), min(cap, target + 256) + 1, MODEL_GRID):
         w, h = (long_px, long_px / ratio) if box_w >= box_h else (long_px * ratio, long_px)
         w, h = _snap(w), _snap(h)
         err = abs((w / h) / ratio - 1.0)
@@ -292,7 +295,7 @@ def plan_comic_page(
         # square target too: the same scene with room on every side, to fall back on when the first
         # take has no room in it. The frame is then a band cut out of the square, and where that
         # band sits is `frame_win_pct` - a number, not a re-draw.
-        square = min(int(-(-max(frame_w, frame_h) * BLEED // 16) * 16), MAX_PX)
+        square = min(int(-(-max(frame_w, frame_h) * BLEED // MODEL_GRID) * MODEL_GRID), MAX_PX)
 
         panels_out[p_key] = {
             "beat_type": btype,
@@ -304,8 +307,8 @@ def plan_comic_page(
             "frame_px": [frame_w, frame_h],
             "recommended_px": [draw_w, draw_h],
             "fallback_px": [square, square],
-            "raw_image": f"pages/page_{page_num:02d}_panel_{pid:02d}_raw.jpg",
-            "final_image": f"pages/page_{page_num:02d}_panel_{pid:02d}_final.jpg",
+            "raw_image": f"pages/page_{page_num:02d}_panel_{pid:02d}_raw.png",
+            "final_image": f"pages/page_{page_num:02d}_panel_{pid:02d}_final.png",
             "cast": [],
             "face_boxes": [],
             "qc_flags": [],

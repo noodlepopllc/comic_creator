@@ -3,6 +3,7 @@ import os
 import re
 import tempfile
 import time
+from pathlib import Path
 
 from smolagents import tool
 
@@ -20,7 +21,13 @@ MAX_INLINE = 2200
 
 
 class _locked:
-    """Serialises read-modify-write on one manifest so two agents cannot clobber each other."""
+    """Serialises read-modify-write on one manifest so two agents cannot clobber each other.
+
+    Hold it across the whole edit - load, change, save - which is what `edit_manifest` does. Wrapping
+    only the save orders the writes but still lets two edits start from the same read, and then the
+    later save silently erases the earlier one. Take it once per call: these are byte-range locks, not
+    a re-entrant mutex, so nesting it inside itself is a bug waiting for a platform.
+    """
 
     def __init__(self, manifest_path: str):
         self.path = str(manifest_path) + ".lock"
@@ -52,6 +59,29 @@ class _locked:
                 _lock_lib.flock(self.handle, _lock_lib.LOCK_UN)
             self.handle.close()
             self.handle = None
+
+
+def _inside_run(manifest_path: str) -> str:
+    """Error text when a manifest path points out of the folder this run owns, else "".
+
+    A fix run works in a copy of the issue and promises the original is never written to. The promise is
+    only real if a path can be refused: `manifest_path` is otherwise free text, and one `../the_issue/...`
+    - typed by an agent that wanted to compare against the original - silently edits the folder the copy
+    exists to protect. Reads are not refused: looking at the original is legitimate, changing it is not.
+    """
+    root = os.environ.get("COMIC_ISSUE_DIR")
+    if not root:
+        return ""
+    try:
+        target = Path(manifest_path).resolve()
+        home = Path(root).resolve()
+        target = target.parent if target.suffix else target
+        target.relative_to(home)
+    except (ValueError, OSError):
+        return (f"Error: {manifest_path} is outside the folder this run owns ({home}). A fix run writes "
+                "only in its own copy - leave `manifest_path` alone and edit by a path like "
+                '"pages.3.panels.4.qc_flags".')
+    return ""
 
 
 def _load(manifest_path: str):
@@ -163,7 +193,7 @@ def promotion_gate(dst_path: str, manifest_path: str = "comic_manifest.json") ->
     is about to be retried verbatim, so a paragraph of background is a paragraph the agent will not act
     on: say what is missing, name the exact call that closes it, and say it in two sentences.
     """
-    m = re.search(r"page_(\d+)_panel_(\d+)_final\.jpg$", dst_path.replace("\\", "/"))
+    m = re.search(r"page_(\d+)_panel_(\d+)_final\.(?:png|jpg)$", dst_path.replace("\\", "/"))
     if not m or not os.path.exists(manifest_path):
         return ""
     man = _load(manifest_path)
@@ -172,6 +202,11 @@ def promotion_gate(dst_path: str, manifest_path: str = "comic_manifest.json") ->
     if not isinstance(pinfo, dict):
         return ""
     where = f"pages.{int(m.group(1))}.panels.{int(m.group(2))}"
+    from . import edit_damage
+    damage = edit_damage.verdict(os.path.join(os.path.dirname(os.path.abspath(manifest_path)), "pages"),
+                                 int(m.group(1)), int(m.group(2)), where, pinfo.get("qc_flags"))
+    if damage:
+        return damage
     answer = str(pinfo.get("baked_text", "")).strip()
     if not answer:
         return (f'BLOCKED - say what this panel\'s lettering says first: run '
@@ -320,7 +355,11 @@ def _panel_gaps(panel: dict, where: str) -> list:
     lines = panel.get("lines") or []
     if not isinstance(lines, list):
         return []
-    speakers = [str(l.get("speaker", "")).strip() for l in lines if isinstance(l, dict)]
+    speakers = [str(line.get("speaker", "")).strip() for line in lines if isinstance(line, dict)]
+    # `cast` holds character ids (`lindsy`), `lines` carry the display name (`LINDSY`), and neither the
+    # planner nor the script writer is going to agree on case for the whole issue. Compared folded, so a
+    # panel whose speaker really is on the page stays quiet and only a genuinely unnamed voice nags.
+    cast_names = {str(c).strip().casefold() for c in cast}
     # A caption is furniture, not a bubble: `plan_comic_page` sizes a panel by the balloons it has to
     # hold, so a panel carrying only a caption really is a `none` panel and must not be nagged about it.
     said = [ln for ln in lines if str((ln.get("text") if isinstance(ln, dict) else ln) or "").strip()
@@ -328,7 +367,7 @@ def _panel_gaps(panel: dict, where: str) -> list:
                  or str(ln.get("kind", "speech")).strip().lower() in shapes.DIALOGUE_STYLES)]
     captions = len(lines) - len(said)
     load = str(panel.get("dialogue_load", "")).strip().lower()
-    missing = [s for s in dict.fromkeys(speakers) if s and s not in cast]
+    missing = [s for s in dict.fromkeys(speakers) if s and s.casefold() not in cast_names]
     gaps = ([f"{', '.join(missing)} speak{'s' if len(missing) == 1 else ''} in `{where}` and "
              f"{'is' if len(missing) == 1 else 'are'} not in its `cast` - reference sheets are drawn for "
              f"`cast` alone, so whoever says{' it' if len(missing) == 1 else ' these lines'} would be "
@@ -379,6 +418,82 @@ def _lines_audit(path: str, manifest_path: str) -> str:
     return "".join(says)
 
 
+def _apply_edit(data, parts: list, path: str, value: str, delete: bool) -> tuple:
+    """Walk `parts` through the loaded document and make one change. Returns (report, written).
+
+    The walk is kept apart from the locking so `edit_manifest` can hold the manifest for exactly one
+    read-modify-write. Nothing here touches the file, and `written` is False on every error, so a
+    refused edit leaves the document exactly as it was found.
+    """
+    node = data
+    for i, part in enumerate(parts[:-1]):
+        if isinstance(node, list):
+            if not part.lstrip("-").isdigit():
+                return f"Error: '{part}' is not a list index in '{path}'.", False
+            try:
+                node = node[int(part)]
+            except IndexError:
+                return (f"Error: index {part} out of range at '{'.'.join(parts[:i])}' "
+                        f"({len(node)} items).", False)
+        elif isinstance(node, dict):
+            if part not in node:
+                return (f"Error: no '{part}' at '{'.'.join(parts[:i])}'. Children: {_shape(node)}. "
+                        "Plan that page with plan_comic_page, or edit a path that exists.", False)
+            node = node[part]
+        else:
+            return (f"Error: '{part}' in '{path}' is a value ({json.dumps(node)}), "
+                    "it has no children.", False)
+
+    last = parts[-1]
+    parent_kind = "list" if isinstance(node, list) else "dict"
+    new_val = None if delete else _parse_value(value)
+    if isinstance(new_val, str) and new_val[:1] in "{[":
+        return (f"Error: that value looks like JSON but does not parse. "
+                f"Fix it and resend: {new_val[:160]}", False)
+
+    if last in ("-", "append"):
+        if parent_kind != "list":
+            return f"Error: '{'.'.join(parts[:-1])}' is not a list, so it cannot be appended to.", False
+        if delete:
+            if not node:
+                return "Error: list is empty, nothing to delete.", False
+            old = node.pop()
+        else:
+            node.append(new_val)
+            old = None
+        where = ".".join(parts[:-1])
+        return (f"{where}[{len(node) - 1 if not delete else 'last'}]: {_shape(old)} -> "
+                f"{_shape(new_val) if not delete else 'deleted'}.{_page_hint(path)}", True)
+
+    if parent_kind == "list":
+        if not last.lstrip("-").isdigit():
+            return f"Error: '{last}' is not a list index in '{path}'.", False
+        idx = int(last)
+        if idx >= len(node) or idx < -len(node):
+            return (f"Error: index {last} out of range ({len(node)} items). "
+                    f"Append with '{'.'.join(parts[:-1])}.-'.", False)
+        old = node[idx]
+        if delete:
+            del node[idx]
+        else:
+            node[idx] = new_val
+    else:
+        if last not in node:
+            if delete:
+                return f"Error: no key '{last}' here. Children: {_shape(node)}", False
+            if not isinstance(new_val, (dict, list)) and not str(new_val).strip():
+                return (f"Error: key '{last}' does not exist and value is empty. "
+                        "Pass the JSON you want to create.", False)
+        old = node.get(last)
+        if delete:
+            node.pop(last, None)
+        else:
+            node[last] = new_val
+
+    return (f"{'.'.join(parts)}: {json.dumps(old)} -> "
+            f"{json.dumps(new_val) if not delete else 'deleted'}.{_page_hint(path)}", True)
+
+
 @tool
 def edit_manifest(
     path: str,
@@ -410,81 +525,26 @@ def edit_manifest(
         return "Error: path is empty. Use a path like 'pages.1.panels.2.story_beat'."
     if delete and len(parts) < 2:
         return "Error: refusing to delete the whole manifest."
-
-    try:
-        data = _load(manifest_path)
-    except FileNotFoundError:
+    escaped = _inside_run(manifest_path)
+    if escaped:
+        return escaped
+    if not os.path.exists(manifest_path):
+        # A missing manifest is an error to report, never a resource to sit locked over for 20 seconds.
         return f"Error: {manifest_path} not found. Create it once with write_workspace_file."
-    except json.JSONDecodeError as exc:
-        return f"Error: {manifest_path} is not valid JSON: {exc}"
 
-    node = data
-    for i, part in enumerate(parts[:-1]):
-        if isinstance(node, list):
-            if not part.lstrip("-").isdigit():
-                return f"Error: '{part}' is not a list index in '{path}'."
-            try:
-                node = node[int(part)]
-            except IndexError:
-                return f"Error: index {part} out of range at '{'.'.join(parts[:i])}' ({len(node)} items)."
-        elif isinstance(node, dict):
-            if part not in node:
-                return (
-                    f"Error: no '{part}' at '{'.'.join(parts[:i])}'. Children: {_shape(node)}. "
-                    "Plan that page with plan_comic_page, or edit a path that exists."
-                )
-            node = node[part]
-        else:
-            return f"Error: '{part}' in '{path}' is a value ({json.dumps(node)}), it has no children."
-
-    last = parts[-1]
-    parent_kind = "list" if isinstance(node, list) else "dict"
-    new_val = None if delete else _parse_value(value)
-    if isinstance(new_val, str) and new_val[:1] in "{[":
-        return f"Error: that value looks like JSON but does not parse. Fix it and resend: {new_val[:160]}"
-
-    if last in ("-", "append"):
-        if parent_kind != "list":
-            return f"Error: '{'.'.join(parts[:-1])}' is not a list, so it cannot be appended to."
-        if delete:
-            if not node:
-                return "Error: list is empty, nothing to delete."
-            old = node.pop()
-        else:
-            node.append(new_val)
-            old = None
-        with _locked(manifest_path):
-            _save(manifest_path, data)
-        where = ".".join(parts[:-1])
-        return (f"{where}[{len(node) - 1 if not delete else 'last'}]: {_shape(old)} -> "
-                f"{_shape(new_val) if not delete else 'deleted'}.{_page_hint(path)}"
-                + ("" if delete else _lines_audit(path, manifest_path)))
-
-    if parent_kind == "list":
-        if not last.lstrip("-").isdigit():
-            return f"Error: '{last}' is not a list index in '{path}'."
-        idx = int(last)
-        if idx >= len(node) or idx < -len(node):
-            return f"Error: index {last} out of range ({len(node)} items). Append with '{'.'.join(parts[:-1])}.-'."
-        old = node[idx]
-        if delete:
-            del node[idx]
-        else:
-            node[idx] = new_val
-    else:
-        if last not in node:
-            if delete:
-                return f"Error: no key '{last}' here. Children: {_shape(node)}"
-            if not isinstance(new_val, (dict, list)) and not str(new_val).strip():
-                return f"Error: key '{last}' does not exist and value is empty. Pass the JSON you want to create."
-        old = node.get(last)
-        if delete:
-            node.pop(last, None)
-        else:
-            node[last] = new_val
-
+    # One read-modify-write, start to finish, inside the lock. Locking only the save ordered the two
+    # writes but still let them both start from the same read, so the later save erased the earlier
+    # edit and both callers were told success. A batched reply used to lose writes this way with
+    # nothing in the report to show for it.
     with _locked(manifest_path):
-        _save(manifest_path, data)
-    return (f"{'.'.join(parts)}: {json.dumps(old)} -> "
-            f"{json.dumps(new_val) if not delete else 'deleted'}.{_page_hint(path)}"
-            + ("" if delete else _lines_audit(path, manifest_path)))
+        try:
+            data = _load(manifest_path)
+        except json.JSONDecodeError as exc:
+            return f"Error: {manifest_path} is not valid JSON: {exc}"
+        report, written = _apply_edit(data, parts, path, value, delete)
+        if written:
+            _save(manifest_path, data)
+
+    # Auditing the words reads the file again, so it waits for the lock to be let go instead of taking
+    # it a second time in one call stack. Nothing is audited after a refused edit: nothing changed.
+    return report + ("" if delete or not written else _lines_audit(path, manifest_path))

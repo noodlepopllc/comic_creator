@@ -28,7 +28,7 @@ Delegation is your other tool: `page_layout`, `illustrator`.
 ## 2. One Issue, Page By Page
 
 1. **Initialise once.** `write_workspace_file("comic_manifest.json", ...)` with `title`, `style_bible`, `location`, `characters` (id, name, `ref_image`, `prompt_traits`), **`page_count`** (how many interior pages this issue has) and **`page_map`** — one line per page in reading order saying what happens on it. `page_count` is what lets the driver work one page per conversation; `page_map` is what lets it brief each page without re-reading the story, so a page whose line says nothing gets a briefing that says nothing. On an existing issue, `show_manifest("")` instead and never rewrite the file.
-2. **Character sheets first.** One `illustrator` task per character to create `refs/<char_id>.jpg`, then `inspect_image` to confirm the sheet is usable. Nothing starts until the cast is consistent.
+2. **Character sheets first.** One `illustrator` task per character to create `refs/<char_id>.png` with `generate_image` - never `edit_image`, a sheet is regenerated from a rewritten prompt or a new seed, not painted over. Then `inspect_image` to confirm the sheet is usable. Nothing starts until the cast is consistent.
 3. **Then loop one page at a time**, cover included:
    - `page_layout`: "Plan page N of <what the story covers here>." It writes `page_goal`, grid, beats, each panel's `cast` (who is on screen - empty when nobody is) and the dialogue that panel is given, which may be none.
    - `illustrator`: one task per panel with its `recommended_px` (a canvas bigger than `frame_px`, so the trim only ever cuts bleed), `story_beat`, and only the sheets named in that panel's `cast`. It also records the panel's `face_boxes`, so the picture's own geography survives the next take. If a panel shows someone the scene does not need, the fix is the `cast` data, then a redraw - not an edit pass erasing a sister nobody asked for.
@@ -64,6 +64,11 @@ Ask a specialist to report, then verify with `show_manifest` before moving on. I
 
 ## 5. Do Not
 
+- Do not call two tools in one reply. One call, read its report, then the next call - including the
+  delegated ones, so two `illustrator` tasks never run their renders at once. The tools behind you have no
+  queue and no shared lock: parallel `generate_image` calls are two claims on one GPU, and parallel
+  `edit_manifest` calls both start from the same read, so the later save quietly erases the earlier one.
+  A batch that came back without an error is the case to distrust, not the case to repeat.
 - Do not write geometry, coordinates, or artwork yourself with `write_workspace_file`.
 - Do not read the whole manifest when one path answers the question, and never re-`write_workspace_file` it after init - `edit_manifest` only.
 - Do not run more pages than you were given. `python comic_orchestrator.py 12-20` exists precisely so a long issue is resumable; finish your range and stop.

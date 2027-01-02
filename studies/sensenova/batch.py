@@ -70,7 +70,8 @@ def main():
         tokenizer_config=ModelConfig(model_id="SenseNova/SenseNova-U1.6-8B-MoT", origin_file_pattern="./"),
         vram_limit=torch.cuda.mem_get_info("cuda")[1] / (1024 ** 3) - 0.5)
     pipe.load_lora(pipe.dit, ModelConfig(model_id="SenseNova/SenseNova-U1.6-8B-MoT-LoRAs",
-                                        origin_file_pattern="SenseNova-U1.6-8B-MoT-LoRA-8step-v1.0.safetensors"))
+                                        origin_file_pattern="SenseNova-U1.6-8B-MoT-LoRA-8step-v1.0.safetensors")) \
+        if "--no-lora" not in sys.argv else print("LoRA skipped: base model only", flush=True)
     load_s = time.time() - t0
     P.append_row({"arm": "LOAD", "page": 0, "panel": 0, "seed": 0, "steps": 8,
                   "seconds": round(load_s, 1),
